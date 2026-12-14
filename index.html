@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopeeAdsSpy — Phân Tích Quảng Cáo Facebook Chạy Link Shopee (VN)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" style="background:linear-gradient(135deg,#EA580C,#F59E0B)">S</div>
+        <div>
+          <div class="brand-name">ShopeeAdsSpy</div>
+          <div class="brand-sub">FB Link Shopee • VN</div>
+        </div>
+        <button class="theme-btn" id="themeToggle" title="Chuyển Giao Diện Sáng / Tối">☀️</button>
+      </div>
+
+      <div class="nav-group-label">Phân Tích Quảng Cáo</div>
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="overview">
+          <span>📊 Tổng Quan &amp; Biểu Đồ</span>
+          <span class="nav-badge" id="navOverviewBadge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="pages">
+          <span>👤 Xếp Hạng Fanpage</span>
+          <span class="nav-badge" id="navPagesBadge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="explorer">
+          <span>📦 Kho Ads Link Shopee</span>
+          <span class="nav-badge" id="navExpBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="nav-group-label">Lọc Nhanh Loại Link</div>
+      <div class="dataset-list" id="quickTypeList">
+        <button class="ds-btn active" data-qtype="all">
+          <span>🌐 Tất cả Link Shopee</span>
+          <span class="nav-badge" id="qtAll">0</span>
+        </button>
+        <button class="ds-btn" data-qtype="Affiliate (s.shopee.vn)">
+          <span>🔥 Affiliate (s.shopee.vn)</span>
+          <span class="nav-badge" id="qtAff">0</span>
+        </button>
+        <button class="ds-btn" data-qtype="Shopee trực tiếp (shopee.vn)">
+          <span>🏪 Trực tiếp (shopee.vn)</span>
+          <span class="nav-badge" id="qtDirect">0</span>
+        </button>
+        <button class="ds-btn" data-qtype="Shortlink (vn.shp.ee / shp.ee)">
+          <span>⚡ Shortlink (vn.shp.ee)</span>
+          <span class="nav-badge" id="qtShort">0</span>
+        </button>
+      </div>
+
+      <div class="engine-status">
+        <div class="engine-row"><span class="pulse-dot"></span> Dữ Liệu FB Ads VN</div>
+        <div class="engine-desc" id="sideMetaDesc">Đang tải dữ liệu Meta Ads Library khu vực Việt Nam...</div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="globalSearch" type="text" placeholder="Tìm tên Fanpage, nội dung quảng cáo, link Shopee, ngành hàng..." />
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-excel" id="exportCsvBtn">📥 Xuất Excel (.csv)</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: TỔNG QUAN & BIỂU ĐỒ -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="pa-header">
+          <div>
+            <div class="hero-kicker" id="ovScopeLabel">Khu vực Việt Nam • Quảng cáo đang chạy</div>
+            <h1 class="pa-title">Thống Kê Quảng Cáo Facebook Chạy Link Shopee (VN)</h1>
+            <p class="pa-sub">Phát hiện các Fanpage chạy link Affiliate &amp; Shop Shopee, phân tích định dạng (Video / Ảnh / DPA), ngành hàng phổ biến và các chiến dịch chạy bền nhiều biến thể.</p>
+          </div>
+          <div class="seg-tabs" id="ovTypeTabs">
+            <button class="seg-btn active" data-ovtype="all">🔄 Tất cả Link</button>
+            <button class="seg-btn" data-ovtype="Affiliate (s.shopee.vn)">🔥 s.shopee.vn</button>
+            <button class="seg-btn" data-ovtype="Shopee trực tiếp (shopee.vn)">🏪 shopee.vn</button>
+            <button class="seg-btn" data-ovtype="Shortlink (vn.shp.ee / shp.ee)">⚡ vn.shp.ee</button>
+          </div>
+        </div>
+
+        <div class="opp-cards">
+          <div class="opp-card active" data-ovquick="all">
+            <div class="opp-top"><span>🎯 Ads Link Shopee</span><span class="opp-pill" id="ovTotalAds">0</span></div>
+            <div class="opp-main"><strong id="ovTotalPages">0</strong> Fanpage</div>
+            <div class="opp-desc" id="ovAvgSub">TB 0 ngày chạy • 0 biến thể/ad</div>
+          </div>
+          <div class="opp-card" data-ovquick="win">
+            <div class="opp-top"><span>🏆 Ad Thắng / Chạy Bền</span><span class="opp-pill blue" id="ovWinAds">0</span></div>
+            <div class="opp-main">&ge;7 ngày hoặc &ge;3 biến thể</div>
+            <div class="opp-desc">Các chiến dịch giữ chạy lâu &amp; đang scale</div>
+          </div>
+          <div class="opp-card" data-ovquick="aff">
+            <div class="opp-top"><span>🔥 Affiliate &amp; Shortlink</span><span class="opp-pill hot" id="ovAffAds">0</span></div>
+            <div class="opp-main">s.shopee.vn • vn.shp.ee</div>
+            <div class="opp-desc">Nhóm chạy tiếp thị liên kết / rút gọn link</div>
+          </div>
+          <div class="opp-card" data-ovquick="video">
+            <div class="opp-top"><span>🎬 Định Dạng Video</span><span class="opp-pill new" id="ovVideoAds">0</span></div>
+            <div class="opp-main" id="ovVideoPct">0% tổng ads</div>
+            <div class="opp-desc">Tỷ trọng quảng cáo dùng Video chốt đơn Shopee</div>
+          </div>
+        </div>
+
+        <!-- SCATTER MATRIX -->
+        <div class="panel-card" style="margin-bottom:16px">
+          <div class="panel-head" style="margin-bottom:10px">
+            <div>
+              <h3>🗺️ Ma Trận Ad Thắng: Số Ngày Chạy vs Số Biến Thể (Top 160 Ads)</h3>
+              <p>Trục ngang = Số ngày chạy (càng sang phải chạy càng lâu) • Trục dọc = Số biến thể creative • Bấm vào bong bóng để xem chi tiết quảng cáo &amp; link Shopee</p>
+            </div>
+            <div style="display:flex;gap:10px;font-size:11.5px;flex-wrap:wrap">
+              <span><span class="legend-dot" style="background:#F97316"></span> Affiliate (s.shopee.vn)</span>
+              <span><span class="legend-dot" style="background:#38BDF8"></span> Shortlink (vn.shp.ee)</span>
+              <span><span class="legend-dot" style="background:#10B981"></span> Trực tiếp (shopee.vn)</span>
+            </div>
+          </div>
+          <div class="matrix-wrap">
+            <svg id="adsMatrixSvg" viewBox="0 0 1000 340" class="matrix-svg"></svg>
+            <div id="adsMatrixTooltip" class="matrix-tooltip"></div>
+          </div>
+        </div>
+
+        <!-- SPLIT CHARTS -->
+        <div class="split-charts-grid">
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>👤 Top 12 Fanpage Chạy Nhiều Link Shopee Nhất</h3>
+                <p>Bấm vào tên Fanpage để mở toàn bộ chiến dịch của Page đó</p>
+              </div>
+              <span class="pill-tag" id="ovTopPagesMeta">0 Page</span>
+            </div>
+            <div id="ovTopPagesBars" class="dual-bars-list"></div>
+          </div>
+
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>🏭 Ngành Hàng Chạy Link Shopee &amp; Định Dạng</h3>
+                <p>Phân bổ theo ngành hàng (bấm vào ngành để lọc) &amp; Format chính</p>
+              </div>
+              <span class="pill-tag ws-tag" id="ovCatMeta">0 ngành</span>
+            </div>
+            <div id="ovCatBars" class="dual-bars-list"></div>
+          </div>
+        </div>
+
+        <!-- FORMAT & CTA SPLIT -->
+        <div class="split-charts-grid">
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>🎬 Cơ Cấu Định Dạng (Format)</h3>
+                <p>Bấm vào từng định dạng để lọc sang Kho Ads</p>
+              </div>
+            </div>
+            <div id="ovFormatBars" class="dual-bars-list"></div>
+          </div>
+
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>🖱️ Nút Kêu Gọi Hành Động (CTA)</h3>
+                <p>Tỷ lệ sử dụng Mua ngay, Tìm hiểu thêm, Nhắn tin...</p>
+              </div>
+            </div>
+            <div id="ovCtaBars" class="dual-bars-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: XẾP HẠNG FANPAGE -->
+      <section class="tab-panel" id="tab-pages">
+        <div class="bento-hero">
+          <div>
+            <div class="hero-kicker">Bảng Xếp Hạng Nhà Quảng Cáo</div>
+            <h1 class="hero-title">Top Fanpage Chạy Link Shopee Tại Việt Nam</h1>
+            <p class="hero-sub">Gom toàn bộ quảng cáo theo từng Fanpage để biết ai đang chạy số lượng lớn, giữ ad bền lâu nhất và dùng loại link Shopee nào. Bấm vào Page để lọc xem mọi ad của họ.</p>
+          </div>
+          <div class="hero-metrics">
+            <div class="hm-row"><span>Tổng Fanpage</span><strong id="pgTotCount">0</strong></div>
+            <div class="hm-row"><span>Page chạy &ge;5 ads</span><strong class="text-green" id="pgBigCount">0</strong></div>
+            <div class="hm-row"><span>Page dùng s.shopee.vn</span><strong class="text-amber" id="pgAffCount">0</strong></div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <select id="pgLinkType" class="ctrl">
+            <option value="all">Loại link: Tất cả</option>
+            <option value="Affiliate (s.shopee.vn)">🔥 Affiliate (s.shopee.vn)</option>
+            <option value="Shopee trực tiếp (shopee.vn)">🏪 Trực tiếp (shopee.vn)</option>
+            <option value="Shortlink (vn.shp.ee / shp.ee)">⚡ Shortlink (vn.shp.ee / shp.ee)</option>
+          </select>
+          <select id="pgMinAds" class="ctrl">
+            <option value="1">Số ad: Tất cả</option>
+            <option value="3">Chạy &ge; 3 ads</option>
+            <option value="5">Chạy &ge; 5 ads</option>
+            <option value="10">Chạy &ge; 10 ads</option>
+          </select>
+          <select id="pgSort" class="ctrl">
+            <option value="ads">Sắp xếp: Nhiều Ad nhất</option>
+            <option value="variants">Sắp xếp: Tổng biến thể cao nhất</option>
+            <option value="days">Sắp xếp: Chạy lâu ngày nhất</option>
+            <option value="score">Sắp xếp: Điểm Win cao nhất</option>
+          </select>
+        </div>
+
+        <div class="explorer-meta">
+          <span id="pgCountText">Đang tải...</span>
+          <div class="pager" id="pgPager"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Tên Fanpage &amp; Page ID</th>
+                <th>Số Ad</th>
+                <th>Tổng Biến Thể</th>
+                <th>Lâu Nhất</th>
+                <th>Loại Link Chính</th>
+                <th>Format / CTA</th>
+                <th>Link Shopee Mẫu</th>
+                <th>Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="pgTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: KHO ADS LINK SHOPEE -->
+      <section class="tab-panel" id="tab-explorer">
+        <div class="filter-bar">
+          <select id="eLinkType" class="ctrl">
+            <option value="all">Loại link: Tất cả</option>
+            <option value="Affiliate (s.shopee.vn)">🔥 Affiliate (s.shopee.vn)</option>
+            <option value="Shopee trực tiếp (shopee.vn)">🏪 Trực tiếp (shopee.vn)</option>
+            <option value="Shortlink (vn.shp.ee / shp.ee)">⚡ Shortlink (vn.shp.ee / shp.ee)</option>
+          </select>
+          <select id="eCategory" class="ctrl">
+            <option value="all">Ngành: Tất cả ngành hàng</option>
+          </select>
+          <select id="eFormat" class="ctrl">
+            <option value="all">Format: Tất cả</option>
+            <option value="VIDEO">🎬 VIDEO</option>
+            <option value="IMAGE">🖼️ IMAGE</option>
+            <option value="MULTI_IMAGES">🗂️ MULTI_IMAGES</option>
+            <option value="DPA">🛒 DPA</option>
+            <option value="CAROUSEL">🎠 CAROUSEL</option>
+            <option value="DCO">⚡ DCO</option>
+          </select>
+          <select id="eMinDays" class="ctrl">
+            <option value="0">Độ bền: Mọi thời gian</option>
+            <option value="7">Chạy &ge; 7 ngày</option>
+            <option value="14">Chạy &ge; 14 ngày</option>
+            <option value="30">Chạy &ge; 30 ngày</option>
+            <option value="60">Chạy &ge; 60 ngày</option>
+          </select>
+          <select id="eSort" class="ctrl">
+            <option value="win">Sắp xếp: Điểm Win cao nhất</option>
+            <option value="days">Sắp xếp: Chạy lâu nhất</option>
+            <option value="variants">Sắp xếp: Nhiều biến thể</option>
+            <option value="newest">Sắp xếp: Mới lên camp gần đây</option>
+          </select>
+        </div>
+
+        <div class="explorer-meta">
+          <span id="expCountText">Đang tải...</span>
+          <div class="pager" id="expPager"></div>
+        </div>
+
+        <div class="explorer-workspace">
+          <div class="explorer-content">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Fanpage &amp; Hook</th>
+                    <th>Ngành Hàng</th>
+                    <th>Loại Link</th>
+                    <th>Ngày Chạy</th>
+                    <th>Biến Thể</th>
+                    <th>Format / CTA</th>
+                  </tr>
+                </thead>
+                <tbody id="expTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <aside class="inspector-drawer" id="expInspector">
+            <div class="inspector-empty">Chọn một quảng cáo để xem nội dung, link Shopee và link Meta Ads Library.</div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
