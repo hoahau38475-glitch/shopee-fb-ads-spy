@@ -24,6 +24,10 @@
           <span>📊 Tổng Quan &amp; Biểu Đồ</span>
           <span class="nav-badge" id="navOverviewBadge">0</span>
         </button>
+        <button class="nav-btn" data-tab="products">
+          <span>🛍️ Lọc Sản Phẩm</span>
+          <span class="nav-badge" id="navProdBadge">0</span>
+        </button>
         <button class="nav-btn" data-tab="pages">
           <span>👤 Xếp Hạng Fanpage</span>
           <span class="nav-badge" id="navPagesBadge">0</span>
@@ -251,6 +255,9 @@
           <select id="eCategory" class="ctrl">
             <option value="all">Ngành: Tất cả ngành hàng</option>
           </select>
+          <select id="eProduct" class="ctrl">
+            <option value="all">Sản phẩm: Tất cả dòng SP</option>
+          </select>
           <select id="eFormat" class="ctrl">
             <option value="all">Format: Tất cả</option>
             <option value="VIDEO">🎬 VIDEO</option>
@@ -301,6 +308,145 @@
           </div>
           <aside class="inspector-drawer" id="expInspector">
             <div class="inspector-empty">Chọn một quảng cáo để xem nội dung, link Shopee và link Meta Ads Library.</div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 4: LỌC SẢN PHẨM (THEO SỐ FANPAGE & SỐ ADS CHẠY) -->
+      <section class="tab-panel" id="tab-products">
+        <div class="pa-header">
+          <div>
+            <div class="hero-kicker">Phân Tích Sản Phẩm Từ Dữ Liệu FB Ads Link Shopee</div>
+            <h1 class="pa-title">Biểu Đồ Sản Phẩm Theo Số Fanpage &amp; Số Ads Chạy</h1>
+            <p class="pa-sub">Lọc tách từng dòng sản phẩm đang chạy link Shopee tại Việt Nam — so sánh độ phủ thị trường (<strong>Số Fanpage</strong> cùng chạy) và cường độ quảng cáo (<strong>Số Ads</strong> đang chạy).</p>
+          </div>
+          <div class="seg-tabs" id="prClarityTabs">
+            <button class="seg-btn active" data-prclarity="named">🎯 Chỉ SP Xác Định Rõ Tên</button>
+            <button class="seg-btn" data-prclarity="all">🌐 Toàn Bộ (Gồm Ẩn Tên &amp; Tổng Hợp)</button>
+          </div>
+        </div>
+
+        <div class="opp-cards">
+          <div class="opp-card active" data-prquick="all">
+            <div class="opp-top"><span>🛍️ Dòng Sản Phẩm Khớp</span><span class="opp-pill" id="prTotProds">0</span></div>
+            <div class="opp-main"><strong id="prTotAds">0</strong> Ads Đang Chạy</div>
+            <div class="opp-desc" id="prTotSub">Trên 0 Fanpage • TB 0 Ads/SP</div>
+          </div>
+          <div class="opp-card" data-prquick="hot_pages">
+            <div class="opp-top"><span>🔥 Nhiều Fanpage (&ge;10 Page)</span><span class="opp-pill blue" id="prHotPages">0</span></div>
+            <div class="opp-main">Thị trường cạnh tranh sôi động</div>
+            <div class="opp-desc">Sản phẩm được từ 10 Fanpage trở lên cùng đẩy link Shopee</div>
+          </div>
+          <div class="opp-card" data-prquick="aff_heavy">
+            <div class="opp-top"><span>⚡ Đa Số Affiliate (&ge;60%)</span><span class="opp-pill hot" id="prAffHeavy">0</span></div>
+            <div class="opp-main">s.shopee.vn • vn.shp.ee</div>
+            <div class="opp-desc">Nhóm sản phẩm anh em KOC/Aff đánh nhiều nhất</div>
+          </div>
+          <div class="opp-card" data-prquick="direct_heavy">
+            <div class="opp-top"><span>🏪 Đa Số Shop Chạy (&ge;60%)</span><span class="opp-pill new" id="prDirHeavy">0</span></div>
+            <div class="opp-main">shopee.vn trực tiếp</div>
+            <div class="opp-desc">Nhóm do chủ shop/brand kéo thẳng về gian hàng</div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <select id="prCategory" class="ctrl">
+            <option value="all">Ngành: Tất cả ngành hàng</option>
+          </select>
+          <select id="prMinPages" class="ctrl">
+            <option value="1">Số Fanpage: Mọi mức</option>
+            <option value="3">Fanpage: &ge; 3 Fanpage</option>
+            <option value="5">Fanpage: &ge; 5 Fanpage</option>
+            <option value="10">Fanpage: &ge; 10 Fanpage</option>
+            <option value="20">Fanpage: &ge; 20 Fanpage</option>
+          </select>
+          <select id="prMinAds" class="ctrl">
+            <option value="1">Số Ads chạy: Mọi mức</option>
+            <option value="10">Ads: &ge; 10 Ads</option>
+            <option value="30">Ads: &ge; 30 Ads</option>
+            <option value="50">Ads: &ge; 50 Ads</option>
+            <option value="100">Ads: &ge; 100 Ads</option>
+          </select>
+          <select id="prSort" class="ctrl">
+            <option value="pages">Sắp xếp: Số Fanpage chạy nhiều nhất</option>
+            <option value="ads">Sắp xếp: Số Ads chạy nhiều nhất</option>
+            <option value="variants">Sắp xếp: Tổng biến thể cao nhất</option>
+            <option value="aff">Sắp xếp: Tỷ lệ Affiliate % cao</option>
+            <option value="days">Sắp xếp: Ad lâu ngày nhất</option>
+          </select>
+        </div>
+
+        <!-- MATRIX CHART: SỐ FANPAGE vs SỐ ADS CHẠY -->
+        <div class="panel-card" style="margin-bottom:16px">
+          <div class="panel-head" style="margin-bottom:10px">
+            <div>
+              <h3>🗺️ Ma Trận Sản Phẩm: Số Fanpage Chạy vs Số Ads Đang Chạy</h3>
+              <p>Trục ngang = Số Fanpage cùng chạy SP • Trục dọc = Tổng Số Ads đang chạy • Độ to bong bóng = Tổng biến thể • Bấm vào bong bóng để xem chi tiết SP &amp; danh sách Fanpage</p>
+            </div>
+            <div style="display:flex;gap:10px;font-size:11.5px;flex-wrap:wrap">
+              <span><span class="legend-dot" style="background:#F97316"></span> Đa số Affiliate (&ge;60%)</span>
+              <span><span class="legend-dot" style="background:#38BDF8"></span> Cân bằng Aff &amp; Shop</span>
+              <span><span class="legend-dot" style="background:#10B981"></span> Đa số Shop trực tiếp (&ge;60%)</span>
+            </div>
+          </div>
+          <div class="matrix-wrap">
+            <svg id="prodMatrixSvg" viewBox="0 0 1000 345" class="matrix-svg"></svg>
+            <div id="prodMatrixTooltip" class="matrix-tooltip"></div>
+          </div>
+        </div>
+
+        <!-- SPLIT DUAL BARS CHARTS (GIỐNG BIỂU ĐỒ CŨ) -->
+        <div class="split-charts-grid">
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>🏆 Top Sản Phẩm: Số Ads Chạy &amp; Số Fanpage</h3>
+                <p><span class="legend-dot ads"></span> Số Ads đang chạy &nbsp; <span class="legend-dot pages"></span> Số Fanpage cùng chạy • Bấm để xem chi tiết</p>
+              </div>
+              <span class="pill-tag" id="prTopBarsMeta">0 SP</span>
+            </div>
+            <div id="prodTopDualBars" class="dual-bars-list"></div>
+          </div>
+
+          <div class="panel-card split-chart-card">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div>
+                <h3>🏭 Ngành Hàng Theo Số Ads &amp; Số Fanpage</h3>
+                <p><span class="legend-dot ads"></span> Số Ads chạy &nbsp; <span class="legend-dot pages"></span> Số Fanpage • Bấm vào ngành để lọc SP</p>
+              </div>
+              <span class="pill-tag ws-tag" id="prCatBarsMeta">0 ngành</span>
+            </div>
+            <div id="prodCatDualBars" class="dual-bars-list"></div>
+          </div>
+        </div>
+
+        <!-- TABLE + INSPECTOR -->
+        <div class="explorer-meta">
+          <span id="prCountText">Đang tải...</span>
+          <div class="pager" id="prPager"></div>
+        </div>
+
+        <div class="explorer-workspace">
+          <div class="explorer-content">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Sản Phẩm &amp; Ngành</th>
+                    <th>Số Fanpage</th>
+                    <th>Số Ads Chạy</th>
+                    <th>Biến Thể</th>
+                    <th>Lâu Nhất</th>
+                    <th>Affiliate % / Trực Tiếp %</th>
+                  </tr>
+                </thead>
+                <tbody id="prTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <aside class="inspector-drawer" id="prInspector">
+            <div class="inspector-empty">Chọn một sản phẩm trên biểu đồ hoặc bảng để xem danh sách Fanpage &amp; Ads mẫu.</div>
           </aside>
         </div>
       </section>
