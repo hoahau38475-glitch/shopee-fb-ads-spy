@@ -4,6 +4,7 @@ const path = require('path');
 const { classifyProductLevels } = require('/Users/Neo/Desktop/du-an-ai/vietadspy-app/lib/classifier.js');
 
 const SRC = '/Users/Neo/Desktop/du-an-ai/shopee-fb-ads/merged-shopee-fb-ads-VN-2026-12-14.json';
+const RESOLVED_SRC = '/Users/Neo/Desktop/du-an-ai/shopee-fb-ads/resolved-urls.json';
 const OUT_DIR = path.resolve(__dirname, '..', 'data');
 const OUT_FILE = path.join(OUT_DIR, 'shopee-ads.json');
 
@@ -73,20 +74,21 @@ function hasKw(kw, text) {
   return rx.test(text);
 }
 
-function classifyShopeeProduct(ad) {
+function classifyShopeeProduct(ad, urlProdName = '') {
   const norm = s => String(s || '').normalize('NFKC').normalize('NFC');
   const pnRaw = norm(ad.page_name);
   const titleRaw = norm(ad.title).replace(/\{\{[^}]+\}\}/g, '');
   const bodyRaw = norm(ad.body).replace(/\{\{[^}]+\}\}/g, '');
-  const textNoUrl = `${titleRaw} ${bodyRaw}`.replace(/https?:\/\/\S+/gi, '').trim();
+  const urlNameRaw = norm(urlProdName);
+  const textNoUrl = `${urlNameRaw} ${titleRaw} ${bodyRaw}`.replace(/https?:\/\/\S+/gi, '').trim();
 
   if (textNoUrl.length < 15 && pnRaw.length < 25) {
     return { cat: 'Chưa Ghi Tên SP (Chỉ Gắn Link)', prod: 'Chỉ Gắn Link Shopee (Ẩn Tên SP)' };
   }
 
   const pn = pnRaw.toLowerCase();
-  const head = `${titleRaw} ${bodyRaw.slice(0, 180)}`.toLowerCase();
-  const body = bodyRaw.toLowerCase();
+  const head = `${urlNameRaw} ${titleRaw} ${bodyRaw.slice(0, 180)}`.toLowerCase();
+  const body = `${urlNameRaw} ${bodyRaw}`.toLowerCase();
 
   let bestScore = 0;
   let best = null;
@@ -105,7 +107,7 @@ function classifyShopeeProduct(ad) {
   if (best && bestScore >= 2) return best;
 
   // Fallback to VietAdSpy rules if matched strongly
-  const legacy = classifyProductLevels(ad);
+  const legacy = classifyProductLevels({ ...ad, title: `${ad.title || ''} ${urlProdName}`.trim() });
   if (legacy.subproduct && legacy.subproduct !== 'Sản Phẩm Tiện Ích Khác') {
     return { cat: legacy.category, prod: legacy.subproduct };
   }
@@ -118,11 +120,14 @@ function classifyShopeeProduct(ad) {
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const raw = JSON.parse(fs.readFileSync(SRC, 'utf8'));
+const resolvedMap = JSON.parse(fs.readFileSync(RESOLVED_SRC, 'utf8'));
 const ads = raw.ads || [];
 
 const compact = [];
 const pages = new Set();
 const prodCounts = {};
+const itemIds = new Set();
+let droppedNonProduct = 0;
 
 const CANON_PROD = {
   'Áo Khoác, Quần Áo & Nội Y': 'Áo Khoác, Áo Thun & Áo Sơ Mi',
@@ -159,16 +164,27 @@ const CANON_CAT = {
   'Sức Khỏe, Đông Y & Thiết Bị Y Tế': 'Sức Khỏe & Y Tế',
 };
 
+const safeSlice = (s, n) => [...String(s || '')].slice(0, n).join('');
 for (const a of ads) {
-  let { cat, prod } = classifyShopeeProduct(a);
+  const rInfo = resolvedMap[a.shopee_link || ''];
+  if (!rInfo || !rInfo.isProduct) {
+    droppedNonProduct++;
+    continue;
+  }
+  const urlProdName = rInfo.productNameFromUrl || '';
+  let { cat, prod } = classifyShopeeProduct(a, urlProdName);
   prod = CANON_PROD[prod] || prod;
   cat = CANON_CAT[cat] || cat;
   const body = String(a.body || '').normalize('NFKC').trim();
-  const cleanTitle = String(a.title || '').normalize('NFKC').replace(/\{\{[^}]+\}\}/g, '').trim();
-  const firstLine = (body.split(/\r?\n/).map(l => l.replace(/\{\{[^}]+\}\}/g, '').trim()).find(l => l.length > 4) || cleanTitle || '').slice(0, 140);
+  const cleanTitle = String(a.title || '').normalize('NFKC').replace(/\{\{[^}]+\}\}/g, '').trim() || urlProdName;
+  const firstLine = safeSlice(body.split(/\r?\n/).map(l => l.replace(/\{\{[^}]+\}\}/g, '').trim()).find(l => l.length > 4) || cleanTitle || urlProdName || '', 140);
   const pid = String(a.page_id || '');
   if (pid) pages.add(pid);
   prodCounts[prod] = (prodCounts[prod] || 0) + 1;
+  const canonicalProdUrl = rInfo.shopId && rInfo.itemId
+    ? `https://shopee.vn/product/${rInfo.shopId}/${rInfo.itemId}`
+    : (rInfo.finalUrl ? rInfo.finalUrl.split('?')[0] : a.shopee_link);
+  if (rInfo.itemId) itemIds.add(`${rInfo.shopId || ''}.${rInfo.itemId}`);
 
   const row = {
     id: String(a.ad_id),
@@ -182,11 +198,12 @@ for (const a of ads) {
     cta: a.cta || '-',
     lt: a.shopee_type || 'Khác',
     sl: a.shopee_link || '',
+    ru: canonicalProdUrl,
     cat,
     sub: prod,
     hk: firstLine,
-    t: cleanTitle.slice(0, 160),
-    b: body.slice(0, 460),
+    t: safeSlice(cleanTitle, 160),
+    b: safeSlice(body, 460),
   };
   if (a.link_url && a.link_url !== a.shopee_link) {
     row.lu = String(a.link_url).slice(0, 320);
@@ -196,19 +213,21 @@ for (const a of ads) {
 
 const payload = {
   meta: {
-    title: 'ShopeeAdsSpy — Phân Tích Quảng Cáo & Sản Phẩm Facebook Chạy Link Shopee (VN)',
+    title: 'ShopeeAdsSpy — Phân Tích Quảng Cáo Link Sản Phẩm Shopee (VN)',
     country: 'VN',
-    date: '2026-12-14',
+    date: '2026-12-15',
     total_ads: compact.length,
     total_pages: pages.size,
     total_products: Object.keys(prodCounts).length,
+    total_unique_items: itemIds.size,
+    dropped_non_product: droppedNonProduct,
   },
   ads: compact,
 };
 
 fs.writeFileSync(OUT_FILE, JSON.stringify(payload), 'utf8');
 const mb = (fs.statSync(OUT_FILE).size / (1024 * 1024)).toFixed(2);
-console.log(`Built ${OUT_FILE}: ${compact.length} ads, ${pages.size} pages, ${Object.keys(prodCounts).length} product lines, ${mb} MB`);
-for (const [k, v] of Object.entries(prodCounts).sort((a, b) => b[1] - a[1])) {
+console.log(`Built ${OUT_FILE}: ${compact.length} PRODUCT-LINK ads (dropped ${droppedNonProduct} non-product links), ${pages.size} pages, ${itemIds.size} unique Shopee itemIds, ${Object.keys(prodCounts).length} product lines, ${mb} MB`);
+for (const [k, v] of Object.entries(prodCounts).sort((a, b) => b[1] - a[1]).slice(0, 20)) {
   console.log(`  ${k}: ${v}`);
 }

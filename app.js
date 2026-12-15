@@ -878,9 +878,10 @@ function renderAdInspector(a) {
       <div class="ins-stat"><b class="text-green">${esc(a.cta)}</b><span>CTA</span></div>
     </div>
     <div class="ins-box">
-      <div class="ins-lbl">Link Shopee Trong Ad</div>
+      <div class="ins-lbl">Link Sản Phẩm Shopee (Đã Xác Minh)</div>
       <div class="ins-text" style="font-size:12px;word-break:break-all">
-        ${a.sl ? `<a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">${esc(a.sl)}</a>` : 'Không có URL trực tiếp'}
+        ${a.ru ? `<div><strong>Link SP chuẩn:</strong> <a href="${esc(a.ru)}" target="_blank" rel="noopener" style="color:#34D399">${esc(a.ru)}</a></div>` : ''}
+        ${a.sl ? `<div style="margin-top:4px">Link trong Ad: <a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">${esc(a.sl)}</a></div>` : ''}
         ${a.lu ? `<div style="margin-top:4px;color:var(--text-dim)">Link đích: <a href="${esc(a.lu)}" target="_blank" rel="noopener" style="color:#A5B4FC">${esc(a.lu)}</a></div>` : ''}
       </div>
     </div>
@@ -1129,11 +1130,11 @@ $('exportExcelBtn').onclick = () => {
   }
 
   const rows = getExplorerAds();
-  const header = ['STT', 'Fanpage', 'Page_ID', 'Loại_Link_Shopee', 'Link_Shopee', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Sản_Phẩm', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
+  const header = ['STT', 'Fanpage', 'Page_ID', 'Loại_Link_Shopee', 'Link_SP_Chuẩn', 'Link_Trong_Ad', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Sản_Phẩm', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
   const lines = [header.map(csvEsc).join(',')];
   rows.forEach((a, i) => {
     lines.push([
-      i + 1, a.pn, a.pid, a.lt, a.sl, libAdUrl(a.id), a.cat, a.sub, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
+      i + 1, a.pn, a.pid, a.lt, a.ru || a.sl, a.sl, libAdUrl(a.id), a.cat, a.sub, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
     ].map(csvEsc).join(','));
   });
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -1150,7 +1151,7 @@ $('exportExcelBtn').onclick = () => {
    INIT
    ============================================================================ */
 (async () => {
-  const res = await fetch('./data/shopee-ads.json?v=20261215b');
+  const res = await fetch('./data/shopee-ads.json?v=20261215c');
   const payload = await res.json();
   RAW_META = payload.meta || {};
   ALL_ADS = payload.ads || [];
