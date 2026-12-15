@@ -3,7 +3,7 @@ const state = {
   tab: 'products',
   dataset: 'all',
   // Product Analytics state (Tab 1 - VietAdSpy style)
-  paChannel: 'all', // all | affiliate | direct
+  paChannel: 'all', // all | RETAILER | BRAND
   paCategory: 'all',
   paOpp: 'all',
   paSort: 'ads',
@@ -12,9 +12,10 @@ const state = {
   paDirectData: null,
   selectedProductName: null,
   // Radar state (Tab 2)
-  spotTab: 'aff',
+  spotTab: 'BRAND',
   selectedSpotId: null,
   // Explorer state (Tab 3)
+  fSellerType: 'all',
   fLinkType: 'all',
   fCategory: 'all',
   fSubproduct: 'all',
@@ -26,6 +27,7 @@ const state = {
   viewMode: 'cards',
   selectedAd: null,
   // Pages tab (Tab 4)
+  pgSellerType: 'all',
   pgLinkType: 'all',
   pgMinAds: 1,
   pgSort: 'ads',
@@ -41,6 +43,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtNum = v => Number(v || 0).toLocaleString('vi-VN');
 const isAff = a => String(a.lt || '').includes('s.shopee.vn') || String(a.lt || '').includes('Shortlink');
+const isBrand = a => a.st === 'BRAND';
+const sellerLabel = st => st === 'BRAND' ? '🏢 Thương hiệu' : '🛒 Nhà bán lẻ';
+const sellerBadgeClass = st => st === 'BRAND' ? 'b-ws' : 'b-rt';
 
 function toast(msg) {
   const t = $('toast');
@@ -121,8 +126,8 @@ function computeProductAnalytics(channel) {
   const scope = getScopeAds();
   const q = state.q.trim().toLowerCase();
   const pool = scope.filter(a => {
-    if (channel === 'affiliate' && !isAff(a)) return false;
-    if (channel === 'direct' && isAff(a)) return false;
+    if (channel === 'RETAILER' && isBrand(a)) return false;
+    if (channel === 'BRAND' && !isBrand(a)) return false;
     if (q && !matchSearch(a, q)) return false;
     return true;
   });
@@ -156,6 +161,8 @@ function computeProductAnalytics(channel) {
         sumVariants: 0,
         affCount: 0,
         directCount: 0,
+        brandCount: 0,
+        retCount: 0,
         catFreq: {},
       };
       byProd.set(pname, rec);
@@ -166,11 +173,12 @@ function computeProductAnalytics(channel) {
     if (a.d <= 30) rec.newAds30d++;
     if (a.d >= 60) rec.winCount++;
     if (isAff(a)) rec.affCount++; else rec.directCount++;
+    if (isBrand(a)) rec.brandCount++; else rec.retCount++;
     rec.catFreq[a.cat] = (rec.catFreq[a.cat] || 0) + 1;
 
     let pg = rec.pagesMap.get(pid);
     if (!pg) {
-      pg = { pid: a.pid, pn: a.pn || pid, adsCount: 0, maxDays: 0, totalVars: 0, sampleAdId: a.id, sampleLink: a.sl };
+      pg = { pid: a.pid, pn: a.pn || pid, st: a.st || 'RETAILER', sc: a.sc || 1, adsCount: 0, maxDays: 0, totalVars: 0, sampleAdId: a.id, sampleLink: a.sl };
       rec.pagesMap.set(pid, pg);
     }
     pg.adsCount++;
@@ -204,6 +212,8 @@ function computeProductAnalytics(channel) {
       avgVariants,
       affCount: r.affCount,
       directCount: r.directCount,
+      brandCount: r.brandCount,
+      retCount: r.retCount,
       topPages,
       sampleAds,
     });
@@ -265,11 +275,11 @@ function computeProductAnalytics(channel) {
 }
 
 function fetchProductAnalytics() {
-  state.paAffData = computeProductAnalytics('affiliate');
-  state.paDirectData = computeProductAnalytics('direct');
-  state.paData = state.paChannel === 'affiliate'
+  state.paAffData = computeProductAnalytics('RETAILER');
+  state.paDirectData = computeProductAnalytics('BRAND');
+  state.paData = state.paChannel === 'RETAILER'
     ? state.paAffData
-    : (state.paChannel === 'direct' ? state.paDirectData : computeProductAnalytics('all'));
+    : (state.paChannel === 'BRAND' ? state.paDirectData : computeProductAnalytics('all'));
   renderProductAnalytics(state.paData);
 }
 
@@ -286,7 +296,7 @@ function renderPaCategoryDropdown(categories) {
 function renderProductAnalytics(data) {
   const s = data.summary;
   const dsBtn = document.querySelector(`.ds-btn[data-ds="${state.dataset}"] span`);
-  const chLabel = state.paChannel === 'affiliate' ? 'Affiliate (s.shopee / vn.shp.ee)' : (state.paChannel === 'direct' ? 'Shop Trực Tiếp (shopee.vn)' : 'Cả Affiliate & Shop Trực Tiếp');
+  const chLabel = state.paChannel === 'RETAILER' ? 'Nhà Bán Lẻ / KOC' : (state.paChannel === 'BRAND' ? 'Thương Hiệu Riêng (Brand)' : 'Cả Bán Lẻ & Thương Hiệu');
   $('paScopeLabel').textContent = `Đang phân tích: ${dsBtn ? dsBtn.textContent : 'Tất Cả Link Shopee VN'} • ${chLabel}`;
 
   renderPaCategoryDropdown(data.categories);
@@ -345,8 +355,8 @@ function renderProductAnalytics(data) {
 function renderChannelDualBars(boxEl, metaEl, chData, chKey) {
   if (!boxEl || !metaEl || !chData) return;
   const s = chData.summary || {};
-  const isDir = chKey === 'direct';
-  metaEl.textContent = `${s.totalProducts || 0} SP • ${fmtNum(s.totalAds || 0)} ads • ${fmtNum(s.totalPages || 0)} ${isDir ? 'Shop/Page' : 'Fanpage'}`;
+  const isBrandCh = chKey === 'BRAND';
+  metaEl.textContent = `${s.totalProducts || 0} SP • ${fmtNum(s.totalAds || 0)} ads • ${fmtNum(s.totalPages || 0)} ${isBrandCh ? 'Thương Hiệu' : 'Nhà Bán Lẻ'}`;
 
   let chartProds = (chData.products || []).filter(p => !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP'));
   if (!chartProds.length) chartProds = chData.products || [];
@@ -359,10 +369,10 @@ function renderChannelDualBars(boxEl, metaEl, chData, chKey) {
 
   const maxAds = Math.max(1, ...topDual.map(p => p.adsCount));
   const maxPages = Math.max(1, ...topDual.map(p => p.pagesCount));
-  const adsFillCls = isDir ? 'db-fill-ws-ads' : 'db-fill-ads';
-  const pagesFillCls = isDir ? 'db-fill-ws-pages' : 'db-fill-pages';
-  const adsNumCol = isDir ? '#FBBF24' : '#A5B4FC';
-  const pagesNumCol = isDir ? '#2DD4BF' : '#34D399';
+  const adsFillCls = isBrandCh ? 'db-fill-ws-ads' : 'db-fill-ads';
+  const pagesFillCls = isBrandCh ? 'db-fill-ws-pages' : 'db-fill-pages';
+  const adsNumCol = isBrandCh ? '#FBBF24' : '#A5B4FC';
+  const pagesNumCol = isBrandCh ? '#2DD4BF' : '#34D399';
 
   boxEl.innerHTML = topDual.map((p, idx) => {
     const adsW = Math.max(6, Math.round((p.adsCount / maxAds) * 100));
@@ -396,8 +406,8 @@ function renderChannelDualBars(boxEl, metaEl, chData, chKey) {
 }
 
 function renderProductVisualCharts(data) {
-  renderChannelDualBars($('paAffBars'), $('paAffChartMeta'), state.paAffData, 'affiliate');
-  renderChannelDualBars($('paDirectBars'), $('paDirectChartMeta'), state.paDirectData, 'direct');
+  renderChannelDualBars($('paAffBars'), $('paAffChartMeta'), state.paAffData, 'RETAILER');
+  renderChannelDualBars($('paDirectBars'), $('paDirectChartMeta'), state.paDirectData, 'BRAND');
 
   const colHot = $('paColHot'), colBlue = $('paColBlue'), colNew = $('paColNew');
   if (!colHot || !colBlue || !colNew) return;
@@ -463,7 +473,7 @@ function renderProductVisualCharts(data) {
       if (targetCh && state.paChannel !== 'all' && state.paChannel !== targetCh) {
         state.paChannel = targetCh;
         document.querySelectorAll('[data-pach]').forEach(x => x.classList.toggle('active', x.dataset.pach === targetCh));
-        state.paData = targetCh === 'affiliate' ? state.paAffData : state.paDirectData;
+        state.paData = targetCh === 'RETAILER' ? state.paAffData : state.paDirectData;
       }
       renderProductAnalytics(state.paData);
     };
@@ -578,12 +588,12 @@ function renderProductInspector(p) {
     box.innerHTML = '<div class="inspector-empty">Chọn một sản phẩm để xem số Fanpage chạy, đối thủ dẫn đầu &amp; mẫu quảng cáo.</div>';
     return;
   }
-  const affPct = Math.round((p.affCount / Math.max(1, p.adsCount)) * 100);
+  const brandPct = Math.round(((p.brandCount || 0) / Math.max(1, p.adsCount)) * 100);
   box.innerHTML = `
     <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
       <span class="badge ${oppBadgeClass(p.opportunityType)}">${esc(p.oppLabel)}</span>
       <div style="font-size:17px;font-weight:800;margin-top:6px">${esc(p.name)}</div>
-      <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(p.category)} • Aff ${affPct}% / Shop ${100 - affPct}%</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(p.category)} • 🛒 Bán lẻ ${100 - brandPct}% / 🏢 Brand ${brandPct}%</div>
     </div>
 
     <div class="ins-stats" style="grid-template-columns:repeat(2,1fr)">
@@ -598,7 +608,7 @@ function renderProductInspector(p) {
       <div class="ins-text" style="font-size:12px">
         ${p.topPages.map((pg, i) => `
           <div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${i + 1}. ${esc(pg.pn)}</strong></span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${i + 1}. ${esc(pg.pn)}</strong> <span class="badge ${sellerBadgeClass(pg.st)}" style="font-size:9.5px;padding:1px 5px">${pg.st === 'BRAND' ? 'Brand' : 'Bán lẻ'}</span></span>
             <span style="flex-shrink:0;color:var(--amber);font-weight:700">${pg.adsCount} ads (${pg.maxDays}d)</span>
           </div>
         `).join('')}
@@ -610,7 +620,7 @@ function renderProductInspector(p) {
       <div class="ins-text" style="font-size:12px">
         ${p.sampleAds.slice(0, 3).map(sa => `
           <div style="padding:6px 0;border-bottom:1px solid var(--border)">
-            <div style="font-weight:700">${esc(sa.pn)} <span style="color:var(--text-dim);font-weight:400">• ${sa.d}d • ${sa.v} var</span></div>
+            <div style="font-weight:700">${esc(sa.pn)} <span class="badge ${sellerBadgeClass(sa.st)}" style="font-size:9.5px;padding:1px 5px">${sa.st === 'BRAND' ? 'Brand' : 'Bán lẻ'}</span> <span style="color:var(--text-dim);font-weight:400">• ${sa.d}d • ${sa.v} var</span></div>
             <div style="color:var(--text-muted);margin:2px 0">${esc(sa.hk.slice(0, 95))}</div>
             <div style="display:flex;gap:10px;font-size:11.5px">
               <a href="${esc(libAdUrl(sa.id))}" target="_blank" rel="noopener" style="color:#A5B4FC">↗ Xem Ad FB</a>
@@ -627,9 +637,11 @@ function renderProductInspector(p) {
   `;
 
   $('paOpenAllAdsBtn').onclick = () => {
+    state.fSellerType = (state.paChannel === 'BRAND' || state.paChannel === 'RETAILER') ? state.paChannel : 'all';
     state.fSubproduct = p.name;
     state.fCategory = 'all';
     state.uniquePage = false;
+    $('fSellerType').value = state.fSellerType;
     $('fSubproduct').value = p.name;
     $('fCategory').value = 'all';
     $('fUniquePage').checked = false;
@@ -644,8 +656,8 @@ function renderProductInspector(p) {
    ============================================================================ */
 function renderRadar() {
   const scope = getScopeAds();
-  const affAds = scope.filter(isAff);
-  const dirAds = scope.filter(a => !isAff(a));
+  const brandAds = scope.filter(isBrand);
+  const retAds = scope.filter(a => !isBrand(a));
   const win60 = scope.filter(a => a.d >= 60).length;
   const superWin = scope.filter(a => a.d >= 180).length;
   const maxDays = scope.reduce((m, a) => Math.max(m, a.d), 0);
@@ -657,14 +669,14 @@ function renderRadar() {
   $('kpiMaxDays').textContent = `${fmtNum(maxDays)} ngày`;
   $('kpiSuperBadge').textContent = `${fmtNum(superWin)} Siêu Win ≥180d`;
 
-  const affPct = scope.length ? Math.round((affAds.length / scope.length) * 100) : 0;
-  const dirPct = 100 - affPct;
-  $('ratioAffBar').style.width = `${affPct}%`;
-  $('ratioDirBar').style.width = `${dirPct}%`;
-  $('kpiAff').textContent = fmtNum(affAds.length);
-  $('kpiAffSub').textContent = `${affPct}% tổng chiến dịch`;
-  $('kpiDir').textContent = fmtNum(dirAds.length);
-  $('kpiDirSub').textContent = `${dirPct}% tổng chiến dịch`;
+  const brandPct = scope.length ? Math.round((brandAds.length / scope.length) * 100) : 0;
+  const retPct = 100 - brandPct;
+  $('ratioAffBar').style.width = `${brandPct}%`;
+  $('ratioDirBar').style.width = `${retPct}%`;
+  $('kpiAff').textContent = fmtNum(brandAds.length);
+  $('kpiAffSub').textContent = `${brandPct}% tổng chiến dịch`;
+  $('kpiDir').textContent = fmtNum(retAds.length);
+  $('kpiDirSub').textContent = `${retPct}% tổng chiến dịch`;
 
   const indMap = {};
   for (const a of scope) indMap[a.cat] = (indMap[a.cat] || 0) + 1;
@@ -687,7 +699,7 @@ function renderRadar() {
     };
   });
 
-  const spotPool = (state.spotTab === 'aff' ? affAds : dirAds).slice().sort((a, b) => b.ws - a.ws || b.d - a.d).slice(0, 15);
+  const spotPool = (state.spotTab === 'BRAND' ? brandAds : retAds).slice().sort((a, b) => b.ws - a.ws || b.d - a.d).slice(0, 15);
   const activeSpot = spotPool.find(a => a.id === state.selectedSpotId) || spotPool[0];
   state.selectedSpotId = activeSpot?.id || null;
 
@@ -749,6 +761,7 @@ function getExplorerAds() {
   const scope = getScopeAds();
   const q = state.q.trim().toLowerCase();
   let list = scope.filter(a => {
+    if (state.fSellerType !== 'all' && a.st !== state.fSellerType) return false;
     if (state.fLinkType === 'aff' && !isAff(a)) return false;
     else if (state.fLinkType !== 'all' && state.fLinkType !== 'aff' && a.lt !== state.fLinkType) return false;
     if (state.fCategory !== 'all' && a.cat !== state.fCategory) return false;
@@ -806,12 +819,13 @@ function renderExplorer() {
       <div class="ad-card ${a.id === active.id ? 'selected' : ''}" data-adid="${esc(a.id)}">
         <div class="ad-card-head">
           <div class="ad-page" title="${esc(a.pn)}">${esc(a.pn)}</div>
-          <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt.split(' ')[0])}</span>
+          <span class="badge ${sellerBadgeClass(a.st)}">${sellerLabel(a.st)}</span>
         </div>
         <div class="ad-badges">
           <span class="badge b-days">${a.d} ngày</span>
           <span class="badge b-var">${a.v} biến thể</span>
-          <span class="badge b-cat">${esc(a.sub.slice(0, 26))}</span>
+          <span class="badge b-cat">${esc(a.sub.slice(0, 22))}</span>
+          <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt.split(' ')[0])}</span>
         </div>
         <div class="ad-body">${esc(a.hk || a.b)}</div>
         <div class="ad-foot">
@@ -826,7 +840,7 @@ function renderExplorer() {
         <table class="data-table">
           <thead>
             <tr>
-              <th>#</th><th>Fanpage &amp; Hook</th><th>Sản Phẩm</th><th>Loại Link</th><th>Ngày Chạy</th><th>Biến Thể</th><th>Format / CTA</th>
+              <th>#</th><th>Fanpage &amp; Hook</th><th>Mô Hình</th><th>Sản Phẩm</th><th>Loại Link</th><th>Ngày Chạy</th><th>Biến Thể</th><th>Format / CTA</th>
             </tr>
           </thead>
           <tbody>
@@ -837,6 +851,7 @@ function renderExplorer() {
                   <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.pn)}</div>
                   <div style="font-size:11px;color:var(--text-dim);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.hk)}</div>
                 </td>
+                <td><span class="badge ${sellerBadgeClass(a.st)}">${sellerLabel(a.st)}</span></td>
                 <td style="font-size:11.5px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.sub)}</td>
                 <td><span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span></td>
                 <td style="font-weight:800;color:#FBBF24">${a.d}d</td>
@@ -867,7 +882,10 @@ function renderAdInspector(a) {
   }
   box.innerHTML = `
     <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
-      <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <span class="badge ${sellerBadgeClass(a.st)}">${sellerLabel(a.st)}${a.sc > 1 ? ` (${a.sc} shop)` : ''}</span>
+        <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span>
+      </div>
       <div style="font-size:16px;font-weight:800;margin-top:6px">${esc(a.pn)}</div>
       <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(a.cat)} • ${esc(a.sub)}</div>
     </div>
@@ -920,7 +938,7 @@ function buildPageAggregates(ads) {
     const key = a.pid || a.pn || a.id;
     let rec = map.get(key);
     if (!rec) {
-      rec = { pid: a.pid, pn: a.pn || key, adCount: 0, totalVariants: 0, maxDays: 0, bestScore: 0, bestAd: a, typeCounts: {}, fmtCounts: {}, ctaCounts: {} };
+      rec = { pid: a.pid, pn: a.pn || key, st: a.st || 'RETAILER', sc: a.sc || 1, adCount: 0, totalVariants: 0, maxDays: 0, bestScore: 0, bestAd: a, typeCounts: {}, fmtCounts: {}, ctaCounts: {} };
       map.set(key, rec);
     }
     rec.adCount++;
@@ -933,7 +951,7 @@ function buildPageAggregates(ads) {
   }
   const topKey = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
   return [...map.values()].map(r => ({
-    pid: r.pid, pn: r.pn, adCount: r.adCount, totalVariants: r.totalVariants, maxDays: r.maxDays,
+    pid: r.pid, pn: r.pn, st: r.st, sc: r.sc, adCount: r.adCount, totalVariants: r.totalVariants, maxDays: r.maxDays,
     bestScore: r.bestScore, topType: topKey(r.typeCounts), topFmt: topKey(r.fmtCounts), topCta: topKey(r.ctaCounts),
     sampleLink: r.bestAd.sl, sampleAdId: r.bestAd.id, sampleHook: r.bestAd.hk,
   }));
@@ -942,6 +960,7 @@ function buildPageAggregates(ads) {
 function renderPagesTab() {
   const q = state.q.trim().toLowerCase();
   const filtered = ALL_PAGES.filter(p => {
+    if (state.pgSellerType !== 'all' && p.st !== state.pgSellerType) return false;
     if (state.pgLinkType !== 'all' && p.topType !== state.pgLinkType) return false;
     if (p.adCount < state.pgMinAds) return false;
     if (q && !`${p.pn} ${p.pid} ${p.sampleLink} ${p.sampleHook}`.toLowerCase().includes(q)) return false;
@@ -975,6 +994,7 @@ function renderPagesTab() {
         <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.pn)}</div>
         <div style="font-size:11px;color:var(--text-dim)">ID: ${esc(p.pid || '-')}</div>
       </td>
+      <td><span class="badge ${sellerBadgeClass(p.st)}">${sellerLabel(p.st)}</span></td>
       <td style="font-weight:800;color:#FBBF24">${fmtNum(p.adCount)}</td>
       <td style="font-weight:700;color:#38BDF8">${fmtNum(p.totalVariants)}</td>
       <td style="font-weight:700;color:#34D399">${p.maxDays} ngày</td>
@@ -988,7 +1008,7 @@ function renderPagesTab() {
         <a class="btn btn-ghost btn-sm" href="${esc(libPageUrl(p.pid, p.sampleAdId))}" target="_blank" rel="noopener" style="text-decoration:none">↗ FB</a>
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--text-dim)">Không có Fanpage phù hợp.</td></tr>';
+  `).join('') || '<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--text-dim)">Không có Fanpage phù hợp.</td></tr>';
 
   $('pgTbody').querySelectorAll('[data-filterpg]').forEach(btn => {
     btn.onclick = () => filterExplorerByPage(btn.dataset.filterpg);
@@ -1063,15 +1083,19 @@ $('paCategory').onchange = e => { state.paCategory = e.target.value; fetchProduc
 $('paSort').onchange = e => { state.paSort = e.target.value; fetchProductAnalytics(); };
 
 $('jumpAffBtn').onclick = () => {
-  state.fLinkType = 'aff';
-  $('fLinkType').value = 'aff';
+  state.fSellerType = 'BRAND';
+  state.fLinkType = 'all';
+  $('fSellerType').value = 'BRAND';
+  $('fLinkType').value = 'all';
   state.page = 1;
   switchTab('explorer');
   renderExplorer();
 };
 $('jumpDirBtn').onclick = () => {
-  state.fLinkType = 'Shopee trực tiếp (shopee.vn)';
-  $('fLinkType').value = 'Shopee trực tiếp (shopee.vn)';
+  state.fSellerType = 'RETAILER';
+  state.fLinkType = 'all';
+  $('fSellerType').value = 'RETAILER';
+  $('fLinkType').value = 'all';
   state.page = 1;
   switchTab('explorer');
   renderExplorer();
@@ -1086,6 +1110,7 @@ document.querySelectorAll('[data-spot]').forEach(b => {
   };
 });
 
+$('fSellerType').onchange = e => { state.fSellerType = e.target.value; state.page = 1; renderExplorer(); };
 $('fLinkType').onchange = e => { state.fLinkType = e.target.value; state.page = 1; renderExplorer(); };
 $('fCategory').onchange = e => { state.fCategory = e.target.value; state.page = 1; renderExplorer(); };
 $('fSubproduct').onchange = e => { state.fSubproduct = e.target.value; state.page = 1; renderExplorer(); };
@@ -1102,6 +1127,7 @@ document.querySelectorAll('.vs-btn').forEach(b => {
   };
 });
 
+$('pgSellerType').onchange = e => { state.pgSellerType = e.target.value; state.pgPage = 1; renderPagesTab(); };
 $('pgLinkType').onchange = e => { state.pgLinkType = e.target.value; state.pgPage = 1; renderPagesTab(); };
 $('pgMinAds').onchange = e => { state.pgMinAds = Number(e.target.value || 1); state.pgPage = 1; renderPagesTab(); };
 $('pgSort').onchange = e => { state.pgSort = e.target.value; state.pgPage = 1; renderPagesTab(); };
@@ -1110,11 +1136,11 @@ $('exportExcelBtn').onclick = () => {
   const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   if (state.tab === 'products' && state.paData) {
     const prods = state.paData.products;
-    const header = ['STT', 'Sản_Phẩm', 'Ngành_Hàng', 'Cơ_Hội', 'Số_Ads', 'Số_Fanpage', 'Ads_Trên_Page', 'Ads_Mới_30d', 'Mới_Pct', 'Win_60d_Pct', 'Chạy_TB_Ngày', 'Top_Fanpage'];
+    const header = ['STT', 'Sản_Phẩm', 'Ngành_Hàng', 'Cơ_Hội', 'Số_Ads', 'Số_Fanpage', 'Ads_Brand', 'Ads_Bán_Lẻ', 'Ads_Trên_Page', 'Ads_Mới_30d', 'Mới_Pct', 'Win_60d_Pct', 'Chạy_TB_Ngày', 'Top_Fanpage'];
     const lines = [header.map(csvEsc).join(',')];
     prods.forEach((p, i) => {
       lines.push([
-        i + 1, p.name, p.category, p.oppLabel, p.adsCount, p.pagesCount, p.adsPerPage,
+        i + 1, p.name, p.category, p.oppLabel, p.adsCount, p.pagesCount, p.brandCount || 0, p.retCount || 0, p.adsPerPage,
         p.newAds30d, p.newPct, p.winRate, p.avgDays, p.topPages.slice(0, 3).map(x => `${x.pn} (${x.adsCount})`).join(' | ')
       ].map(csvEsc).join(','));
     });
@@ -1130,11 +1156,11 @@ $('exportExcelBtn').onclick = () => {
   }
 
   const rows = getExplorerAds();
-  const header = ['STT', 'Fanpage', 'Page_ID', 'Loại_Link_Shopee', 'Link_SP_Chuẩn', 'Link_Trong_Ad', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Sản_Phẩm', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
+  const header = ['STT', 'Fanpage', 'Page_ID', 'Mô_Hình', 'Số_Shop_Shopee', 'Loại_Link_Shopee', 'Link_SP_Chuẩn', 'Link_Trong_Ad', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Sản_Phẩm', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
   const lines = [header.map(csvEsc).join(',')];
   rows.forEach((a, i) => {
     lines.push([
-      i + 1, a.pn, a.pid, a.lt, a.ru || a.sl, a.sl, libAdUrl(a.id), a.cat, a.sub, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
+      i + 1, a.pn, a.pid, a.st === 'BRAND' ? 'Thương hiệu riêng' : 'Nhà bán lẻ / KOC', a.sc || 1, a.lt, a.ru || a.sl, a.sl, libAdUrl(a.id), a.cat, a.sub, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
     ].map(csvEsc).join(','));
   });
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -1151,7 +1177,7 @@ $('exportExcelBtn').onclick = () => {
    INIT
    ============================================================================ */
 (async () => {
-  const res = await fetch('./data/shopee-ads.json?v=20261215c');
+  const res = await fetch('./data/shopee-ads.json?v=20261215d');
   const payload = await res.json();
   RAW_META = payload.meta || {};
   ALL_ADS = payload.ads || [];

@@ -164,6 +164,51 @@ const CANON_CAT = {
   'Sức Khỏe, Đông Y & Thiết Bị Y Tế': 'Sức Khỏe & Y Tế',
 };
 
+const OFFICIAL_BRAND_RX = /\b(official|official\s*store|flagship|mall|shopee\s*mall|vietnam|việt\s*nam|cosmetics|skincare|pharma|medicare|homelab|jewelry|diamond|foods|milk|authorized|aar|group|corp)\b|chính\s*hãng|thương\s*hiệu|độc\s*quyền|nhà\s*máy|công\s*ty\s*(tnhh|cổ\s*phần)/i;
+const BRAND_SUFFIX_RX = /\b(store|studio|lab|coffee|tea|fashion|beauty|watch|audio|tech|mobile|motor)\b|\.(vn|com)\b/i;
+const RETAILER_NAME_RX = /^(shopee|review|chị em|tạp hóa|decor|xinh|gu của nàng|outfit|góc của|mặc gì|săn sale|deal|mã giảm|tổng hợp|kho sỉ|shop |túi vải lọc)/i;
+const KNOWN_BRANDS = new Set([
+  'censto', 'enchanteur', 'torriden', 'cocoon', 'coolmate', 'yody', 'ananas', 'bitis', "biti's",
+  'canifa', 'gumac', 'juno', 'vascara', 'locknlock', 'sunhouse', 'elmich', 'kangaroo', 'karofi',
+  'hawonkoo', 'cuckoo', 'toshiba', 'philips', 'panasonic', 'carslan', 'judydoll', 'black rouge',
+  '3ce', 'rom&nd', 'peripera', 'bioderma', 'cetaphil', 'eucerin', 'senka', 'anessa', 'biore',
+  'hada labo', 'rohto', 'colgate', 'tresemme', 'pantene', 'sunsilk', 'lifebuoy', 'dove',
+  'vaseline', 'comfort', 'omo', 'nutriboost', 'milo', 'vinamilk', 'nescafe', 'sứ minh châu',
+  'th true milk', 'colorkey', 'downy', 'romano', 'ambi pur', 'simple skincare', 'tsubaki', 'rihair',
+]);
+
+// Pre-compute unique Shopee shopIds per Facebook Page
+const pageShopMap = new Map();
+const pageAdsMeta = new Map();
+for (const a of ads) {
+  const rInfo = resolvedMap[a.shopee_link || ''];
+  if (!rInfo || !rInfo.isProduct) continue;
+  const pn = String(a.page_name || '').normalize('NFKC').trim();
+  const pkey = String(a.page_id || pn);
+  if (!pageShopMap.has(pkey)) pageShopMap.set(pkey, new Set());
+  if (rInfo.shopId) pageShopMap.get(pkey).add(rInfo.shopId);
+  if (!pageAdsMeta.has(pkey)) pageAdsMeta.set(pkey, { pn, texts: [], hasDirect: false });
+  const m = pageAdsMeta.get(pkey);
+  if (a.shopee_type === 'Shopee trực tiếp (shopee.vn)') m.hasDirect = true;
+  if (m.texts.length < 4) m.texts.push(`${a.title || ''} ${String(a.body || '').slice(0, 180)}`.normalize('NFKC').toLowerCase());
+}
+
+const pageSellerType = new Map();
+for (const [pkey, m] of pageAdsMeta.entries()) {
+  const shopCnt = pageShopMap.get(pkey)?.size || 0;
+  const pnLow = m.pn.toLowerCase();
+  const bodyHead = m.texts.join(' ');
+  const isRetName = RETAILER_NAME_RX.test(pnLow) || pnLow === 'shopee';
+  let isBrand = false;
+  if (!isRetName && shopCnt <= 2) {
+    if ([...KNOWN_BRANDS].some(kb => pnLow.includes(kb))) isBrand = true;
+    else if (OFFICIAL_BRAND_RX.test(m.pn)) isBrand = true;
+    else if (shopCnt <= 1 && BRAND_SUFFIX_RX.test(m.pn) && (m.hasDirect || bodyHead.includes('chính hãng') || bodyHead.includes('official'))) isBrand = true;
+    else if (shopCnt <= 1 && (bodyHead.includes('gian hàng chính hãng') || bodyHead.includes('shopee mall') || bodyHead.includes('official store'))) isBrand = true;
+  }
+  pageSellerType.set(pkey, isBrand ? 'BRAND' : 'RETAILER');
+}
+
 const safeSlice = (s, n) => [...String(s || '')].slice(0, n).join('');
 for (const a of ads) {
   const rInfo = resolvedMap[a.shopee_link || ''];
@@ -179,6 +224,8 @@ for (const a of ads) {
   const cleanTitle = String(a.title || '').normalize('NFKC').replace(/\{\{[^}]+\}\}/g, '').trim() || urlProdName;
   const firstLine = safeSlice(body.split(/\r?\n/).map(l => l.replace(/\{\{[^}]+\}\}/g, '').trim()).find(l => l.length > 4) || cleanTitle || urlProdName || '', 140);
   const pid = String(a.page_id || '');
+  const pn = String(a.page_name || '').normalize('NFKC').trim();
+  const pkey = pid || pn;
   if (pid) pages.add(pid);
   prodCounts[prod] = (prodCounts[prod] || 0) + 1;
   const canonicalProdUrl = rInfo.shopId && rInfo.itemId
@@ -189,7 +236,9 @@ for (const a of ads) {
   const row = {
     id: String(a.ad_id),
     pid,
-    pn: String(a.page_name || '').normalize('NFKC'),
+    pn,
+    st: pageSellerType.get(pkey) || 'RETAILER',
+    sc: pageShopMap.get(pkey)?.size || 1,
     sd: a.start_date || '',
     d: Number(a.days_running || 1),
     v: Number(a.variants || 1),
@@ -227,7 +276,11 @@ const payload = {
 
 fs.writeFileSync(OUT_FILE, JSON.stringify(payload), 'utf8');
 const mb = (fs.statSync(OUT_FILE).size / (1024 * 1024)).toFixed(2);
-console.log(`Built ${OUT_FILE}: ${compact.length} PRODUCT-LINK ads (dropped ${droppedNonProduct} non-product links), ${pages.size} pages, ${itemIds.size} unique Shopee itemIds, ${Object.keys(prodCounts).length} product lines, ${mb} MB`);
+const brandAds = compact.filter(x => x.st === 'BRAND').length;
+const retAds = compact.length - brandAds;
+const brandPages = new Set(compact.filter(x => x.st === 'BRAND').map(x => x.pid || x.pn)).size;
+const retPages = new Set(compact.filter(x => x.st === 'RETAILER').map(x => x.pid || x.pn)).size;
+console.log(`Built ${OUT_FILE}: ${compact.length} PRODUCT-LINK ads (BRAND: ${brandAds} ads / ${brandPages} pages | RETAILER: ${retAds} ads / ${retPages} pages), ${itemIds.size} unique Shopee itemIds, ${Object.keys(prodCounts).length} product lines, ${mb} MB`);
 for (const [k, v] of Object.entries(prodCounts).sort((a, b) => b[1] - a[1]).slice(0, 20)) {
   console.log(`  ${k}: ${v}`);
 }

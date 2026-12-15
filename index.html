@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ShopeeAdsSpy — Phân Tích Cơ Hội Sản Phẩm Link Shopee Facebook</title>
-  <link rel="stylesheet" href="./styles.css?v=20261215c" />
+  <link rel="stylesheet" href="./styles.css?v=20261215d" />
 </head>
 <body>
   <div class="app-shell">
@@ -74,9 +74,9 @@
             <p class="pa-sub">Đo lường mỗi sản phẩm có <strong>bao nhiêu Ads đang chạy</strong>, <strong>bao nhiêu Fanpage tham gia</strong>, đâu là <strong>sản phẩm bán nhiều</strong>, <strong>bán ít nhưng nhu cầu cao</strong>, và <strong>sản phẩm mới nổi</strong>.</p>
           </div>
           <div class="seg-tabs">
-            <button class="seg-btn active" data-pach="all">🔄 Cả Aff &amp; Shop</button>
-            <button class="seg-btn" data-pach="affiliate">🔥 Chỉ Affiliate</button>
-            <button class="seg-btn" data-pach="direct">🏪 Chỉ Shop Trực Tiếp</button>
+            <button class="seg-btn active" data-pach="all">🔄 Cả Lẻ &amp; Brand</button>
+            <button class="seg-btn" data-pach="RETAILER">🛒 Nhà Bán Lẻ / KOC</button>
+            <button class="seg-btn" data-pach="BRAND">🏢 Thương Hiệu Riêng</button>
           </div>
         </div>
 
@@ -107,8 +107,8 @@
         <!-- SPLIT CHARTS HEADER & SORT -->
         <div class="split-charts-toolbar">
           <div>
-            <h3 style="font-size:15.5px;font-weight:800;color:var(--text)">📊 So Sánh Tách Riêng: Sản Phẩm AFFILIATE vs SHOP TRỰC TIẾP</h3>
-            <p style="font-size:12px;color:var(--text-dim);margin-top:2px">Hai biểu đồ độc lập — Bấm vào bất kỳ sản phẩm nào bên Affiliate hoặc Shop để mở danh sách Fanpage/Ads ở khung dưới</p>
+            <h3 style="font-size:15.5px;font-weight:800;color:var(--text)">📊 So Sánh Tách Riêng: NHÀ BÁN LẺ / KOC vs THƯƠNG HIỆU RIÊNG</h3>
+            <p style="font-size:12px;color:var(--text-dim);margin-top:2px">Hai biểu đồ độc lập — Bấm vào bất kỳ sản phẩm nào bên Nhà Bán Lẻ hoặc Thương Hiệu để mở danh sách Fanpage &amp; Ads ở khung dưới</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select id="paCategory" class="ctrl">
@@ -125,13 +125,13 @@
           </div>
         </div>
 
-        <!-- 2 SEPARATE CHARTS: AFFILIATE (LEFT) & DIRECT SHOP (RIGHT) -->
+        <!-- 2 SEPARATE CHARTS: RETAILER (LEFT) & BRAND (RIGHT) -->
         <div class="split-charts-grid">
           <div class="panel-card split-chart-card">
             <div class="panel-head" style="margin-bottom:10px">
               <div>
-                <h3>🔥 Biểu Đồ AFFILIATE (s.shopee.vn / vn.shp.ee)</h3>
-                <p><span class="legend-dot ads"></span> Số Ads Aff &nbsp; <span class="legend-dot pages"></span> Số Fanpage KOC/Aff</p>
+                <h3>🛒 Biểu Đồ NHÀ BÁN LẺ / KOC (Shop &amp; Affiliate)</h3>
+                <p><span class="legend-dot ads"></span> Số Ads Bán Lẻ &nbsp; <span class="legend-dot pages"></span> Số Fanpage / KOC</p>
               </div>
               <span class="pill-tag" id="paAffChartMeta">0 SP</span>
             </div>
@@ -141,8 +141,8 @@
           <div class="panel-card split-chart-card">
             <div class="panel-head" style="margin-bottom:10px">
               <div>
-                <h3>🏪 Biểu Đồ SHOP TRỰC TIẾP (shopee.vn)</h3>
-                <p><span class="legend-dot ws-ads"></span> Số Ads Shop &nbsp; <span class="legend-dot ws-pages"></span> Số Shop/Page chạy</p>
+                <h3>🏢 Biểu Đồ THƯƠNG HIỆU RIÊNG (Brand / Official)</h3>
+                <p><span class="legend-dot ws-ads"></span> Số Ads Brand &nbsp; <span class="legend-dot ws-pages"></span> Số Thương Hiệu</p>
               </div>
               <span class="pill-tag ws-tag" id="paDirectChartMeta">0 SP</span>
             </div>
@@ -236,10 +236,10 @@
           <div class="panel-card">
             <div class="panel-head">
               <div>
-                <h3>Cơ Cấu Affiliate vs Shop Trực Tiếp</h3>
-                <p>Phân tách link s.shopee.vn / vn.shp.ee và link gian hàng shopee.vn</p>
+                <h3>Cơ Cấu Nhà Bán Lẻ vs Thương Hiệu Riêng</h3>
+                <p>Tách riêng KOC/Shop Bán Lẻ và Gian Hàng Thương Hiệu / Official Brand</p>
               </div>
-              <span class="pill-tag">Aff &amp; Shop</span>
+              <span class="pill-tag">Bán Lẻ &amp; Brand</span>
             </div>
             <div class="ratio-bar">
               <div class="ratio-ws" id="ratioAffBar"></div>
@@ -247,12 +247,12 @@
             </div>
             <div class="ratio-cards">
               <div class="ratio-box clickable" id="jumpAffBtn">
-                <div class="rb-lbl">🔥 AFFILIATE / SHORTLINK</div>
+                <div class="rb-lbl">🏢 THƯƠNG HIỆU RIÊNG (BRAND)</div>
                 <div class="rb-val ws" id="kpiAff">0</div>
                 <div class="rb-sub" id="kpiAffSub">0% tổng chiến dịch</div>
               </div>
               <div class="ratio-box clickable" id="jumpDirBtn">
-                <div class="rb-lbl">🏪 SHOP TRỰC TIẾP (shopee.vn)</div>
+                <div class="rb-lbl">🛒 NHÀ BÁN LẺ / KOC</div>
                 <div class="rb-val rt" id="kpiDir">0</div>
                 <div class="rb-sub" id="kpiDirSub">0% tổng chiến dịch</div>
               </div>
@@ -282,8 +282,8 @@
                 <p>Chọn 1 quảng cáo bên dưới để xem nội dung Hook &amp; Link Shopee bên phải</p>
               </div>
               <div class="seg-tabs">
-                <button class="seg-btn active" data-spot="aff">🔥 Top Affiliate</button>
-                <button class="seg-btn" data-spot="dir">🏪 Top Shop Trực Tiếp</button>
+                <button class="seg-btn active" data-spot="BRAND">🏢 Top Thương Hiệu</button>
+                <button class="seg-btn" data-spot="RETAILER">🛒 Top Nhà Bán Lẻ</button>
               </div>
             </div>
             <div class="spotlight-list" id="spotlightList"></div>
@@ -296,6 +296,11 @@
       <!-- TAB 3: KHO ADS CHI TIẾT (CARD + TABLE + INSPECTOR) -->
       <section class="tab-panel" id="tab-explorer">
         <div class="filter-bar">
+          <select id="fSellerType" class="ctrl">
+            <option value="all">Mô hình: Bán Lẻ + Thương Hiệu</option>
+            <option value="RETAILER">🛒 Chỉ Nhà Bán Lẻ / KOC</option>
+            <option value="BRAND">🏢 Chỉ Thương Hiệu Riêng</option>
+          </select>
           <select id="fLinkType" class="ctrl">
             <option value="all">Loại Link: Tất cả Shopee</option>
             <option value="aff">🔥 Affiliate &amp; Shortlink (s.shopee / vn.shp.ee)</option>
@@ -360,6 +365,11 @@
         </div>
 
         <div class="filter-bar">
+          <select id="pgSellerType" class="ctrl">
+            <option value="all">Mô hình: Bán Lẻ + Thương Hiệu</option>
+            <option value="RETAILER">🛒 Chỉ Nhà Bán Lẻ / KOC</option>
+            <option value="BRAND">🏢 Chỉ Thương Hiệu Riêng</option>
+          </select>
           <select id="pgLinkType" class="ctrl">
             <option value="all">Loại link: Tất cả</option>
             <option value="Affiliate (s.shopee.vn)">🔥 Affiliate (s.shopee.vn)</option>
@@ -391,12 +401,13 @@
               <tr>
                 <th>#</th>
                 <th>Tên Fanpage &amp; Page ID</th>
+                <th>Mô Hình</th>
                 <th>Số Ad</th>
                 <th>Tổng Biến Thể</th>
                 <th>Lâu Nhất</th>
                 <th>Loại Link Chính</th>
                 <th>Format / CTA</th>
-                <th>Link Shopee Mẫu</th>
+                <th>Link SP Mẫu</th>
                 <th>Thao Tác</th>
               </tr>
             </thead>
@@ -408,6 +419,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="./app.js?v=20261215c"></script>
+  <script src="./app.js?v=20261215d"></script>
 </body>
 </html>
