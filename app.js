@@ -67,14 +67,83 @@ $('themeToggle').onclick = () => {
   if (state.paData) renderOppMatrix(state.paData);
 };
 
+function isMobileView() {
+  return window.innerWidth <= 860;
+}
+
+function closeMobileDrawer() {
+  $('appSidebar')?.classList.remove('open');
+  if (!document.querySelector('.mobile-sheet-open')) {
+    $('sidebarBackdrop')?.classList.remove('show');
+  }
+}
+
+function closeMobileSheets() {
+  document.querySelectorAll('.inspector-drawer.mobile-sheet-open').forEach(el => {
+    el.classList.remove('mobile-sheet-open');
+    el.querySelector('.sheet-close-bar')?.remove();
+  });
+  if (!$('appSidebar')?.classList.contains('open')) {
+    $('sidebarBackdrop')?.classList.remove('show');
+  }
+}
+
+function openMobileInspectorSheet(drawerEl, title) {
+  if (!isMobileView() || !drawerEl) return;
+  closeMobileSheets();
+  drawerEl.classList.add('mobile-sheet-open');
+  $('sidebarBackdrop')?.classList.add('show');
+  if (!drawerEl.querySelector('.sheet-close-bar')) {
+    const bar = document.createElement('div');
+    bar.className = 'sheet-close-bar';
+    bar.innerHTML = `<strong style="font-size:13.5px">${esc(title)}</strong><button type="button" class="btn btn-sm btn-ghost">✕ Đóng</button>`;
+    bar.querySelector('button').onclick = closeMobileSheets;
+    drawerEl.prepend(bar);
+  }
+  drawerEl.scrollTop = 0;
+}
+
+$('mobileMenuBtn')?.addEventListener('click', () => {
+  closeMobileSheets();
+  $('appSidebar')?.classList.add('open');
+  $('sidebarBackdrop')?.classList.add('show');
+});
+$('sidebarCloseBtn')?.addEventListener('click', closeMobileDrawer);
+$('sidebarBackdrop')?.addEventListener('click', () => {
+  closeMobileSheets();
+  closeMobileDrawer();
+});
+
+function updateExportBtnText(tab) {
+  if (window.innerWidth <= 540) {
+    $('exportExcelBtn').textContent = '📥 Xuất CSV';
+  } else {
+    $('exportExcelBtn').textContent = tab === 'products' ? '📥 Xuất Excel Phân Tích SP' : '📥 Xuất Excel Ads (.csv)';
+  }
+}
+window.addEventListener('resize', () => {
+  updateExportBtnText(state.tab);
+  if (!isMobileView()) {
+    closeMobileDrawer();
+    closeMobileSheets();
+  }
+});
+
 function switchTab(tab) {
+  closeMobileSheets();
+  closeMobileDrawer();
   state.tab = tab;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.mtab === tab));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
-  $('exportExcelBtn').textContent = tab === 'products' ? '📥 Xuất Excel Phân Tích SP' : '📥 Xuất Excel Ads (.csv)';
+  updateExportBtnText(tab);
+  if (isMobileView()) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.onclick = () => switchTab(b.dataset.tab);
+});
+document.querySelectorAll('.mnav-btn').forEach(b => {
+  b.onclick = () => switchTab(b.dataset.mtab);
 });
 
 function libAdUrl(id) {
@@ -344,6 +413,7 @@ function renderProductAnalytics(data) {
     tr.onclick = () => {
       state.selectedProductName = tr.dataset.pname;
       renderProductAnalytics(state.paData);
+      openMobileInspectorSheet($('paInspector'), `🎯 ${tr.dataset.pname}`);
     };
   });
 
@@ -476,6 +546,7 @@ function renderProductVisualCharts(data) {
         state.paData = targetCh === 'RETAILER' ? state.paAffData : state.paDirectData;
       }
       renderProductAnalytics(state.paData);
+      openMobileInspectorSheet($('paInspector'), `🎯 ${el.dataset.pname}`);
     };
   });
 }
@@ -578,6 +649,7 @@ function renderOppMatrix(data) {
     el.onclick = () => {
       state.selectedProductName = pname;
       renderProductAnalytics(state.paData);
+      openMobileInspectorSheet($('paInspector'), `🎯 ${pname}`);
     };
   });
 }
@@ -717,6 +789,7 @@ function renderRadar() {
     el.onclick = () => {
       state.selectedSpotId = el.dataset.spotid;
       renderRadar();
+      if (isMobileView()) $('spotDetailBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     };
   });
 
@@ -868,6 +941,7 @@ function renderExplorer() {
     el.onclick = () => {
       state.selectedAd = items.find(x => x.id === el.dataset.adid) || null;
       renderExplorer();
+      openMobileInspectorSheet($('inspectorDrawer'), state.selectedAd ? `📦 ${state.selectedAd.pn}` : 'Chi Tiết Quảng Cáo');
     };
   });
 
@@ -1059,6 +1133,7 @@ document.querySelectorAll('#datasetList .ds-btn').forEach(btn => {
     $('paCategory').value = 'all';
     $('fCategory').value = 'all';
     $('fSubproduct').value = 'all';
+    closeMobileDrawer();
     fetchAll();
   };
 });
@@ -1177,7 +1252,7 @@ $('exportExcelBtn').onclick = () => {
    INIT
    ============================================================================ */
 (async () => {
-  const res = await fetch('./data/shopee-ads.json?v=20261215d');
+  const res = await fetch('./data/shopee-ads.json?v=20261215e');
   const payload = await res.json();
   RAW_META = payload.meta || {};
   ALL_ADS = payload.ads || [];
