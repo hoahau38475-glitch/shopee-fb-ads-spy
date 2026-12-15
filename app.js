@@ -1150,7 +1150,7 @@ $('exportExcelBtn').onclick = () => {
    INIT
    ============================================================================ */
 (async () => {
-  const res = await fetch('./data/shopee-ads.json');
+  const res = await fetch('./data/shopee-ads.json?v=20261215b');
   const payload = await res.json();
   RAW_META = payload.meta || {};
   ALL_ADS = payload.ads || [];
