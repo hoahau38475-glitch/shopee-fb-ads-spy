@@ -1,51 +1,53 @@
 const state = {
   theme: localStorage.getItem('sas_theme') || 'dark',
-  tab: 'overview',
+  tab: 'products',
+  dataset: 'all',
+  // Product Analytics state (Tab 1 - VietAdSpy style)
+  paChannel: 'all', // all | affiliate | direct
+  paCategory: 'all',
+  paOpp: 'all',
+  paSort: 'ads',
+  paData: null,
+  paAffData: null,
+  paDirectData: null,
+  selectedProductName: null,
+  // Radar state (Tab 2)
+  spotTab: 'aff',
+  selectedSpotId: null,
+  // Explorer state (Tab 3)
+  fLinkType: 'all',
+  fCategory: 'all',
+  fSubproduct: 'all',
+  fMinDays: 0,
+  uniquePage: true,
+  fSort: 'days',
   q: '',
-  // Global/Overview filters
-  ovType: 'all',
-  ovQuick: 'all',
-  // Pages tab
+  page: 1,
+  viewMode: 'cards',
+  selectedAd: null,
+  // Pages tab (Tab 4)
   pgLinkType: 'all',
   pgMinAds: 1,
   pgSort: 'ads',
   pgPage: 1,
-  // Explorer tab
-  eLinkType: 'all',
-  eCategory: 'all',
-  eProduct: 'all',
-  eFormat: 'all',
-  eMinDays: 0,
-  eSort: 'win',
-  ePage: 1,
-  selectedAdId: null,
-  // Products tab
-  prClarity: 'named', // named | all
-  prQuick: 'all',
-  prCategory: 'all',
-  prMinPages: 1,
-  prMinAds: 1,
-  prSort: 'pages',
-  prPage: 1,
-  selectedProdName: null,
 };
 
 let RAW_META = null;
 let ALL_ADS = [];
 let ALL_PAGES = [];
-let ALL_PRODUCTS = [];
 
 document.documentElement.setAttribute('data-theme', state.theme);
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtNum = v => Number(v || 0).toLocaleString('vi-VN');
+const isAff = a => String(a.lt || '').includes('s.shopee.vn') || String(a.lt || '').includes('Shortlink');
 
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove('show'), 2800);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3000);
 }
 
 function updateThemeBtn() {
@@ -57,24 +59,18 @@ $('themeToggle').onclick = () => {
   localStorage.setItem('sas_theme', state.theme);
   document.documentElement.setAttribute('data-theme', state.theme);
   updateThemeBtn();
-  renderOverview();
-  renderProductsTab();
+  if (state.paData) renderOppMatrix(state.paData);
 };
 
 function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
+  $('exportExcelBtn').textContent = tab === 'products' ? '📥 Xuất Excel Phân Tích SP' : '📥 Xuất Excel Ads (.csv)';
 }
 document.querySelectorAll('.nav-btn').forEach(b => {
   b.onclick = () => switchTab(b.dataset.tab);
 });
-
-function badgeClassForType(lt) {
-  if (String(lt).includes('s.shopee.vn')) return 'b-aff';
-  if (String(lt).includes('Shortlink')) return 'b-short';
-  return 'b-direct';
-}
 
 function libAdUrl(id) {
   return `https://www.facebook.com/ads/library/?id=${encodeURIComponent(id)}`;
@@ -87,54 +83,22 @@ function libPageUrl(pid, fallbackAdId) {
   return libAdUrl(fallbackAdId);
 }
 
-function buildPageAggregates(ads) {
-  const map = new Map();
-  for (const a of ads) {
-    const key = a.pid || a.pn || a.id;
-    let rec = map.get(key);
-    if (!rec) {
-      rec = {
-        pid: a.pid,
-        pn: a.pn || key,
-        ads: [],
-        adCount: 0,
-        totalVariants: 0,
-        maxDays: 0,
-        bestScore: 0,
-        bestAd: a,
-        typeCounts: {},
-        fmtCounts: {},
-        ctaCounts: {},
-      };
-      map.set(key, rec);
-    }
-    rec.ads.push(a);
-    rec.adCount++;
-    rec.totalVariants += a.v;
-    if (a.d > rec.maxDays) rec.maxDays = a.d;
-    if (a.ws > rec.bestScore) {
-      rec.bestScore = a.ws;
-      rec.bestAd = a;
-    }
-    rec.typeCounts[a.lt] = (rec.typeCounts[a.lt] || 0) + 1;
-    rec.fmtCounts[a.fmt] = (rec.fmtCounts[a.fmt] || 0) + 1;
-    rec.ctaCounts[a.cta] = (rec.ctaCounts[a.cta] || 0) + 1;
-  }
-  const topKey = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
-  return [...map.values()].map(r => ({
-    pid: r.pid,
-    pn: r.pn,
-    adCount: r.adCount,
-    totalVariants: r.totalVariants,
-    maxDays: r.maxDays,
-    bestScore: r.bestScore,
-    topType: topKey(r.typeCounts),
-    topFmt: topKey(r.fmtCounts),
-    topCta: topKey(r.ctaCounts),
-    sampleLink: r.bestAd.sl,
-    sampleAdId: r.bestAd.id,
-    sampleHook: r.bestAd.hk,
-  }));
+function linkBadgeClass(lt) {
+  if (String(lt).includes('s.shopee.vn')) return 'b-ws';
+  if (String(lt).includes('Shortlink')) return 'b-short';
+  return 'b-rt';
+}
+
+function oppBadgeClass(type) {
+  if (type === 'hot_crowded') return 'b-opp-hot';
+  if (type === 'blue_ocean') return 'b-opp-blue';
+  if (type === 'emerging_new') return 'b-opp-new';
+  return 'b-opp-steady';
+}
+
+function getScopeAds() {
+  if (state.dataset === 'all') return ALL_ADS;
+  return ALL_ADS.filter(a => a.lt === state.dataset);
 }
 
 function matchSearch(a, q) {
@@ -144,101 +108,440 @@ function matchSearch(a, q) {
 }
 
 /* ============================================================================
-   TAB 1: OVERVIEW & CHARTS
+   TAB 1: PHÂN TÍCH CƠ HỘI SẢN PHẨM (CHUẨN VIETADSPY)
    ============================================================================ */
-function getOverviewAds() {
-  const q = state.q.toLowerCase();
-  return ALL_ADS.filter(a => {
-    if (state.ovType !== 'all' && a.lt !== state.ovType) return false;
-    if (state.ovQuick === 'win' && a.d < 7 && a.v < 3) return false;
-    if (state.ovQuick === 'aff' && !a.lt.includes('s.shopee.vn') && !a.lt.includes('Shortlink')) return false;
-    if (state.ovQuick === 'video' && a.fmt !== 'VIDEO') return false;
-    if (!matchSearch(a, q)) return false;
+function median(arr) {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+function computeProductAnalytics(channel) {
+  const scope = getScopeAds();
+  const q = state.q.trim().toLowerCase();
+  const pool = scope.filter(a => {
+    if (channel === 'affiliate' && !isAff(a)) return false;
+    if (channel === 'direct' && isAff(a)) return false;
+    if (q && !matchSearch(a, q)) return false;
     return true;
+  });
+
+  const catCounts = {};
+  for (const a of pool) {
+    catCounts[a.cat] = (catCounts[a.cat] || 0) + 1;
+  }
+  const categories = Object.entries(catCounts)
+    .map(([name, adsCount]) => ({ name, adsCount }))
+    .sort((a, b) => b.adsCount - a.adsCount);
+
+  const byProd = new Map();
+  const globalPageSet = new Set();
+  for (const a of pool) {
+    if (state.paCategory !== 'all' && a.cat !== state.paCategory) continue;
+    const pname = a.sub || 'Sản Phẩm Tiện Ích Khác';
+    const pid = a.pid || a.pn || a.id;
+    globalPageSet.add(pid);
+
+    let rec = byProd.get(pname);
+    if (!rec) {
+      rec = {
+        name: pname,
+        category: a.cat,
+        ads: [],
+        pagesMap: new Map(),
+        newAds30d: 0,
+        winCount: 0,
+        sumDays: 0,
+        sumVariants: 0,
+        affCount: 0,
+        directCount: 0,
+        catFreq: {},
+      };
+      byProd.set(pname, rec);
+    }
+    rec.ads.push(a);
+    rec.sumDays += a.d;
+    rec.sumVariants += a.v;
+    if (a.d <= 30) rec.newAds30d++;
+    if (a.d >= 60) rec.winCount++;
+    if (isAff(a)) rec.affCount++; else rec.directCount++;
+    rec.catFreq[a.cat] = (rec.catFreq[a.cat] || 0) + 1;
+
+    let pg = rec.pagesMap.get(pid);
+    if (!pg) {
+      pg = { pid: a.pid, pn: a.pn || pid, adsCount: 0, maxDays: 0, totalVars: 0, sampleAdId: a.id, sampleLink: a.sl };
+      rec.pagesMap.set(pid, pg);
+    }
+    pg.adsCount++;
+    pg.totalVars += a.v;
+    if (a.d > pg.maxDays) pg.maxDays = a.d;
+  }
+
+  const rawProds = [];
+  for (const r of byProd.values()) {
+    const adsCount = r.ads.length;
+    const pagesCount = r.pagesMap.size;
+    const adsPerPage = Math.round((adsCount / Math.max(1, pagesCount)) * 10) / 10;
+    const winRate = Math.round((r.winCount / Math.max(1, adsCount)) * 100);
+    const newPct = Math.round((r.newAds30d / Math.max(1, adsCount)) * 100);
+    const avgDays = Math.round(r.sumDays / Math.max(1, adsCount));
+    const avgVariants = Math.round((r.sumVariants / Math.max(1, adsCount)) * 10) / 10;
+    const mainCat = Object.entries(r.catFreq).sort((a, b) => b[1] - a[1])[0]?.[0] || r.category;
+    const topPages = [...r.pagesMap.values()].sort((a, b) => b.adsCount - a.adsCount || b.maxDays - a.maxDays).slice(0, 8);
+    const sampleAds = [...r.ads].sort((a, b) => b.ws - a.ws || b.d - a.d).slice(0, 5);
+    rawProds.push({
+      name: r.name,
+      category: mainCat,
+      adsCount,
+      pagesCount,
+      adsPerPage,
+      newAds30d: r.newAds30d,
+      newPct,
+      winCount: r.winCount,
+      winRate,
+      avgDays,
+      avgVariants,
+      affCount: r.affCount,
+      directCount: r.directCount,
+      topPages,
+      sampleAds,
+    });
+  }
+
+  const nonCatch = rawProds.filter(p => !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP'));
+  const ref = nonCatch.length >= 4 ? nonCatch : rawProds;
+  const medPages = Math.max(3, Math.round(median(ref.map(p => p.pagesCount))));
+  const medAds = Math.max(5, Math.round(median(ref.map(p => p.adsCount))));
+
+  let hotCount = 0, blueCount = 0, newCount = 0;
+  for (const p of rawProds) {
+    let opp = 'steady';
+    let label = '⚖️ Ổn Định';
+    if (p.pagesCount >= medPages && p.adsCount >= medAds) {
+      opp = 'hot_crowded';
+      label = '🔥 Bán Nhiều • Đông Đối Thủ';
+      hotCount++;
+    } else if ((p.pagesCount < medPages && (p.winRate >= 45 || p.adsPerPage >= 2.2)) || (p.winRate >= 65 && p.pagesCount <= medPages * 1.3)) {
+      opp = 'blue_ocean';
+      label = '💎 Bán Ít • Nhu Cầu Cao';
+      blueCount++;
+    } else if (p.newPct >= 22 || p.avgVariants >= 2.0) {
+      opp = 'emerging_new';
+      label = '🌱 Mới Nổi / Đang Test';
+      newCount++;
+    }
+    p.opportunityType = opp;
+    p.oppLabel = label;
+  }
+
+  const sortFn = (a, b) => {
+    if (state.paSort === 'pages') return b.pagesCount - a.pagesCount || b.adsCount - a.adsCount;
+    if (state.paSort === 'winRate') return b.winRate - a.winRate || b.adsCount - a.adsCount;
+    if (state.paSort === 'newPct') return b.newPct - a.newPct || b.newAds30d - a.newAds30d;
+    if (state.paSort === 'adsPerPage') return b.adsPerPage - a.adsPerPage || b.adsCount - a.adsCount;
+    if (state.paSort === 'avgDays') return b.avgDays - a.avgDays || b.adsCount - a.adsCount;
+    return b.adsCount - a.adsCount || b.pagesCount - a.pagesCount;
+  };
+
+  const allSorted = [...rawProds].sort(sortFn);
+  const filtered = state.paOpp === 'all' ? allSorted : allSorted.filter(p => p.opportunityType === state.paOpp);
+
+  return {
+    summary: {
+      totalProducts: rawProds.length,
+      totalAds: filtered.reduce((s, p) => s + p.adsCount, 0),
+      totalPages: globalPageSet.size,
+      medPages,
+      medAds,
+      hotCount,
+      blueCount,
+      newCount,
+    },
+    categories,
+    allForChart: allSorted,
+    products: filtered,
+  };
+}
+
+function fetchProductAnalytics() {
+  state.paAffData = computeProductAnalytics('affiliate');
+  state.paDirectData = computeProductAnalytics('direct');
+  state.paData = state.paChannel === 'affiliate'
+    ? state.paAffData
+    : (state.paChannel === 'direct' ? state.paDirectData : computeProductAnalytics('all'));
+  renderProductAnalytics(state.paData);
+}
+
+function renderPaCategoryDropdown(categories) {
+  const sel = $('paCategory');
+  if (!sel) return;
+  const cur = state.paCategory;
+  sel.innerHTML = '<option value="all">Ngành: Tất cả ngành hàng</option>' +
+    (categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)} (${fmtNum(c.adsCount)})</option>`).join('');
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  else { state.paCategory = 'all'; sel.value = 'all'; }
+}
+
+function renderProductAnalytics(data) {
+  const s = data.summary;
+  const dsBtn = document.querySelector(`.ds-btn[data-ds="${state.dataset}"] span`);
+  const chLabel = state.paChannel === 'affiliate' ? 'Affiliate (s.shopee / vn.shp.ee)' : (state.paChannel === 'direct' ? 'Shop Trực Tiếp (shopee.vn)' : 'Cả Affiliate & Shop Trực Tiếp');
+  $('paScopeLabel').textContent = `Đang phân tích: ${dsBtn ? dsBtn.textContent : 'Tất Cả Link Shopee VN'} • ${chLabel}`;
+
+  renderPaCategoryDropdown(data.categories);
+
+  $('navProdBadge').textContent = fmtNum(s.totalProducts);
+  $('paTotProds').textContent = fmtNum(s.totalProducts);
+  $('paTotAds').textContent = fmtNum(s.totalAds);
+  $('paTotPages').textContent = fmtNum(s.totalPages);
+  $('paMedInfo').textContent = `Mức TB: ${s.medPages} Fanpage • ${s.medAds} ads / sản phẩm`;
+  $('paHotCnt').textContent = fmtNum(s.hotCount);
+  $('paBlueCnt').textContent = fmtNum(s.blueCount);
+  $('paNewCnt').textContent = fmtNum(s.newCount);
+
+  const list = data.products;
+  if (!list.length) {
+    $('paTbody').innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--text-dim)">Không tìm thấy sản phẩm phù hợp bộ lọc.</td></tr>';
+    renderProductVisualCharts(data);
+    renderOppMatrix(data);
+    renderProductInspector(null);
+    return;
+  }
+
+  let active = list.find(p => p.name === state.selectedProductName)
+    || list.find(p => !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP'))
+    || list[0];
+  state.selectedProductName = active.name;
+
+  $('paTbody').innerHTML = list.map((p, idx) => `
+    <tr class="${p.name === active.name ? 'selected' : ''}" data-pname="${esc(p.name)}">
+      <td style="font-weight:700;color:var(--text-dim);padding:9px 8px">${idx + 1}</td>
+      <td style="padding:9px 8px">
+        <div style="font-weight:700;color:var(--text);max-width:195px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.name)}">${esc(p.name)}</div>
+        <div style="font-size:10.5px;color:var(--text-dim);max-width:195px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.category)}</div>
+      </td>
+      <td style="padding:9px 8px"><span class="badge ${oppBadgeClass(p.opportunityType)}">${esc(p.oppLabel)}</span></td>
+      <td style="font-weight:800;font-size:13px;padding:9px 8px">${fmtNum(p.adsCount)}</td>
+      <td style="font-weight:700;padding:9px 8px">${fmtNum(p.pagesCount)}</td>
+      <td style="padding:9px 8px">${p.adsPerPage}</td>
+      <td style="padding:9px 8px;white-space:nowrap"><span style="font-weight:700;color:#38BDF8">${fmtNum(p.newAds30d)}</span> <span style="font-size:10.5px;color:var(--text-dim)">(${p.newPct}%)</span></td>
+      <td style="padding:9px 8px;white-space:nowrap"><span style="font-weight:800;color:#10B981">${p.winRate}%</span> <span style="font-size:10.5px;color:var(--text-dim)">(${p.avgDays}d)</span></td>
+    </tr>
+  `).join('');
+
+  $('paTbody').querySelectorAll('tr[data-pname]').forEach(tr => {
+    tr.onclick = () => {
+      state.selectedProductName = tr.dataset.pname;
+      renderProductAnalytics(state.paData);
+    };
+  });
+
+  renderProductVisualCharts(data);
+  renderOppMatrix(data);
+  renderProductInspector(active);
+}
+
+function renderChannelDualBars(boxEl, metaEl, chData, chKey) {
+  if (!boxEl || !metaEl || !chData) return;
+  const s = chData.summary || {};
+  const isDir = chKey === 'direct';
+  metaEl.textContent = `${s.totalProducts || 0} SP • ${fmtNum(s.totalAds || 0)} ads • ${fmtNum(s.totalPages || 0)} ${isDir ? 'Shop/Page' : 'Fanpage'}`;
+
+  let chartProds = (chData.products || []).filter(p => !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP'));
+  if (!chartProds.length) chartProds = chData.products || [];
+  const topDual = chartProds.slice(0, 12);
+
+  if (!topDual.length) {
+    boxEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-dim);font-size:12.5px">Không có sản phẩm phù hợp bộ lọc.</div>`;
+    return;
+  }
+
+  const maxAds = Math.max(1, ...topDual.map(p => p.adsCount));
+  const maxPages = Math.max(1, ...topDual.map(p => p.pagesCount));
+  const adsFillCls = isDir ? 'db-fill-ws-ads' : 'db-fill-ads';
+  const pagesFillCls = isDir ? 'db-fill-ws-pages' : 'db-fill-pages';
+  const adsNumCol = isDir ? '#FBBF24' : '#A5B4FC';
+  const pagesNumCol = isDir ? '#2DD4BF' : '#34D399';
+
+  boxEl.innerHTML = topDual.map((p, idx) => {
+    const adsW = Math.max(6, Math.round((p.adsCount / maxAds) * 100));
+    const pagesW = Math.max(6, Math.round((p.pagesCount / maxPages) * 100));
+    const isSel = p.name === state.selectedProductName && (state.paChannel === chKey || state.paChannel === 'all');
+    const shortOpp = p.oppLabel.replace(' • Đông Đối Thủ', '').replace(' • Nhu Cầu Cao', '').replace(' / Đang Test', '');
+    return `
+      <div class="dual-bar-row ${isSel ? 'selected' : ''}" data-pname="${esc(p.name)}" data-ch="${chKey}">
+        <div class="db-top-line">
+          <div class="db-left">
+            <span class="db-rank">#${idx + 1}</span>
+            <span class="db-name" title="${esc(p.name)}">${esc(p.name)}</span>
+          </div>
+          <div class="db-right">
+            <span class="db-metrics">Win <strong style="color:#10B981">${p.winRate}%</strong> • Mới <strong style="color:#38BDF8">${p.newPct}%</strong></span>
+            <span class="badge ${oppBadgeClass(p.opportunityType)}">${esc(shortOpp)}</span>
+          </div>
+        </div>
+        <div class="db-tracks">
+          <div class="db-track-row">
+            <div class="db-track"><div class="${adsFillCls}" style="width:${adsW}%"></div></div>
+            <div class="db-num" style="color:${adsNumCol}">${fmtNum(p.adsCount)} ads</div>
+          </div>
+          <div class="db-track-row">
+            <div class="db-track"><div class="${pagesFillCls}" style="width:${pagesW}%"></div></div>
+            <div class="db-num" style="color:${pagesNumCol}">${fmtNum(p.pagesCount)} page</div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderProductVisualCharts(data) {
+  renderChannelDualBars($('paAffBars'), $('paAffChartMeta'), state.paAffData, 'affiliate');
+  renderChannelDualBars($('paDirectBars'), $('paDirectChartMeta'), state.paDirectData, 'direct');
+
+  const colHot = $('paColHot'), colBlue = $('paColBlue'), colNew = $('paColNew');
+  if (!colHot || !colBlue || !colNew) return;
+
+  const pool = (data.allForChart || []).filter(p => !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP') && p.adsCount >= 3);
+  const renderMiniList = (el, items, metricFn, barPctFn, barGrad, subFn, emptyMsg) => {
+    if (!items.length) {
+      el.innerHTML = `<div style="padding:14px;text-align:center;color:var(--text-dim);font-size:12px">${emptyMsg}</div>`;
+      return;
+    }
+    el.innerHTML = items.map(p => `
+      <div class="opp-mini-item ${p.name === state.selectedProductName ? 'selected' : ''}" data-pname="${esc(p.name)}">
+        <div class="opp-mini-top">
+          <span class="opp-mini-name" title="${esc(p.name)}">${esc(p.name)}</span>
+          <span class="opp-mini-val">${metricFn(p)}</span>
+        </div>
+        <div class="opp-mini-track">
+          <div class="opp-mini-fill" style="width:${Math.max(8, Math.min(100, barPctFn(p)))}%;background:${barGrad}"></div>
+        </div>
+        <div class="opp-mini-sub">${subFn(p)}</div>
+      </div>`).join('');
+  };
+
+  const hotItems = pool.filter(p => p.opportunityType === 'hot_crowded')
+    .sort((a, b) => b.adsCount - a.adsCount || b.pagesCount - a.pagesCount).slice(0, 6);
+  const maxHotAds = Math.max(1, ...hotItems.map(p => p.adsCount));
+  renderMiniList(
+    colHot, hotItems,
+    p => `<span style="color:#FB923C">${fmtNum(p.adsCount)} ads</span>`,
+    p => Math.round((p.adsCount / maxHotAds) * 100),
+    'linear-gradient(90deg, #F97316, #FB923C)',
+    p => `${fmtNum(p.pagesCount)} Fanpage • ${p.adsPerPage} ads/page • Win ${p.winRate}%`,
+    'Chưa có sản phẩm thuộc nhóm này'
+  );
+
+  const blueItems = pool.filter(p => p.opportunityType === 'blue_ocean')
+    .sort((a, b) => b.winRate - a.winRate || b.adsPerPage - a.adsPerPage).slice(0, 6);
+  renderMiniList(
+    colBlue, blueItems,
+    p => `<span style="color:#10B981">${p.winRate}% Win</span>`,
+    p => Math.round(p.winRate),
+    'linear-gradient(90deg, #10B981, #34D399)',
+    p => `Chỉ ${p.pagesCount} Fanpage • ${p.adsCount} ads • TB ${p.avgDays} ngày`,
+    'Chưa có ngách ít người bán phù hợp'
+  );
+
+  const newItems = pool.filter(p => p.opportunityType === 'emerging_new')
+    .sort((a, b) => b.newPct - a.newPct || b.newAds30d - a.newAds30d).slice(0, 6);
+  const maxNewPct = Math.max(25, ...newItems.map(p => p.newPct));
+  renderMiniList(
+    colNew, newItems,
+    p => `<span style="color:#38BDF8">${p.newPct}% Mới</span>`,
+    p => Math.round((p.newPct / maxNewPct) * 100),
+    'linear-gradient(90deg, #0EA5E9, #38BDF8)',
+    p => `${p.newAds30d} ads mới ≤30d • ${p.pagesCount} Fanpage • ${p.avgVariants} biến thể`,
+    'Chưa có sản phẩm mới nổi ở phạm vi này'
+  );
+
+  document.querySelectorAll('.dual-bar-row[data-pname], .opp-mini-item[data-pname]').forEach(el => {
+    el.onclick = () => {
+      state.selectedProductName = el.dataset.pname;
+      const targetCh = el.dataset.ch;
+      if (targetCh && state.paChannel !== 'all' && state.paChannel !== targetCh) {
+        state.paChannel = targetCh;
+        document.querySelectorAll('[data-pach]').forEach(x => x.classList.toggle('active', x.dataset.pach === targetCh));
+        state.paData = targetCh === 'affiliate' ? state.paAffData : state.paDirectData;
+      }
+      renderProductAnalytics(state.paData);
+    };
   });
 }
 
-function renderOverview() {
-  if (!ALL_ADS.length) return;
-  const list = getOverviewAds();
-  const pageSet = new Set(list.map(a => a.pid || a.pn));
-  const winCount = list.filter(a => a.d >= 7 || a.v >= 3).length;
-  const affCount = list.filter(a => a.lt.includes('s.shopee.vn') || a.lt.includes('Shortlink')).length;
-  const videoCount = list.filter(a => a.fmt === 'VIDEO').length;
-  const avgDays = list.length ? (list.reduce((s, a) => s + a.d, 0) / list.length).toFixed(1) : 0;
-  const avgVar = list.length ? (list.reduce((s, a) => s + a.v, 0) / list.length).toFixed(1) : 0;
-
-  $('navOverviewBadge').textContent = fmtNum(list.length);
-  $('ovScopeLabel').textContent = `Khu vực Việt Nam • ${RAW_META?.date || ''} • ${state.ovType === 'all' ? 'Tất cả link Shopee' : state.ovType}`;
-  $('ovTotalAds').textContent = fmtNum(list.length);
-  $('ovTotalPages').textContent = fmtNum(pageSet.size);
-  $('ovAvgSub').textContent = `TB ${avgDays} ngày chạy • ${avgVar} biến thể/ad`;
-  $('ovWinAds').textContent = fmtNum(winCount);
-  $('ovAffAds').textContent = fmtNum(affCount);
-  $('ovVideoAds').textContent = fmtNum(videoCount);
-  $('ovVideoPct').textContent = `${list.length ? ((videoCount / list.length) * 100).toFixed(1) : 0}% tổng ads`;
-
-  const sorted = [...list].sort((a, b) => b.ws - a.ws || b.d - a.d || b.v - a.v);
-  renderAdsMatrix(sorted.slice(0, 160));
-  renderOverviewBars(list);
-}
-
-function renderAdsMatrix(pts) {
-  const svg = $('adsMatrixSvg');
-  const tooltip = $('adsMatrixTooltip');
-  const W = 1000, H = 340, padL = 62, padR = 28, padT = 44, padB = 40;
+function renderOppMatrix(data) {
+  const svg = $('oppMatrixSvg');
+  const tooltip = $('matrixTooltip');
+  const pts = (data.allForChart || []).filter(p => p.adsCount >= 3 && !p.name.includes('Tiện Ích Khác') && !p.name.includes('Ẩn Tên SP'));
+  const W = 1000, H = 345, padL = 62, padR = 30, padT = 46, padB = 42;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const isLight = state.theme === 'light';
   const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
   const labelColor = isLight ? '#475569' : '#94A3B8';
 
   if (!pts.length) {
-    svg.innerHTML = `<text x="500" y="165" text-anchor="middle" fill="${labelColor}" font-size="14">Không có quảng cáo phù hợp để vẽ biểu đồ.</text>`;
+    svg.innerHTML = `<text x="500" y="160" text-anchor="middle" fill="${labelColor}" font-size="14">Chưa đủ dữ liệu để vẽ bản đồ cơ hội.</text>`;
     return;
   }
 
-  const maxDays = Math.max(30, ...pts.map(p => p.d));
-  const maxVar = Math.max(5, ...pts.map(p => p.v));
-  const xOf = d => padL + (Math.sqrt(Math.max(0, d)) / Math.sqrt(maxDays)) * plotW;
-  const yOf = v => padT + (1 - Math.sqrt(Math.max(1, v)) / Math.sqrt(maxVar)) * plotH;
-  const midX = xOf(Math.min(30, maxDays * 0.45));
-  const midY = yOf(Math.min(3, maxVar * 0.5));
+  const maxPages = Math.max(10, ...pts.map(p => p.pagesCount)) * 1.08;
+  const medPages = data.summary.medPages || 10;
+  const xOf = pages => padL + (Math.sqrt(Math.max(1, pages)) / Math.sqrt(maxPages)) * plotW;
+  const yOf = winRate => padT + (1 - Math.min(100, Math.max(0, winRate)) / 100) * plotH;
+  const medX = Math.min(padL + plotW - 60, Math.max(padL + 80, xOf(medPages)));
+  const medY = yOf(50);
+
+  const colorMap = {
+    blue_ocean: '#10B981',
+    hot_crowded: '#F97316',
+    emerging_new: '#38BDF8',
+    steady: '#818CF8',
+  };
 
   let html = `
-    <rect x="${midX}" y="${padT}" width="${Math.max(0, padL + plotW - midX)}" height="${Math.max(0, midY - padT)}" fill="rgba(16,185,129,0.07)" />
-    <line x1="${midX}" y1="${padT}" x2="${midX}" y2="${padT + plotH}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
-    <line x1="${padL}" y1="${midY}" x2="${padL + plotW}" y2="${midY}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
-    <text x="${padL + plotW - 8}" y="18" text-anchor="end" fill="#10B981" font-size="11.5" font-weight="800">🏆 AD THẮNG: CHẠY LÂU (&ge;30 NGÀY) • NHIỀU BIẾN THỂ</text>
+    <rect x="${padL}" y="${padT}" width="${medX - padL}" height="${medY - padT}" fill="rgba(16,185,129,0.07)" />
+    <rect x="${medX}" y="${padT}" width="${padL + plotW - medX}" height="${medY - padT}" fill="rgba(249,115,22,0.07)" />
+    <rect x="${padL}" y="${medY}" width="${medX - padL}" height="${padT + plotH - medY}" fill="rgba(56,189,248,0.06)" />
+    <rect x="${medX}" y="${medY}" width="${padL + plotW - medX}" height="${padT + plotH - medY}" fill="rgba(148,163,184,0.04)" />
+    <line x1="${medX}" y1="${padT}" x2="${medX}" y2="${padT + plotH}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
+    <line x1="${padL}" y1="${midOrY(medY)}" x2="${padL + plotW}" y2="${midOrY(medY)}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
+    <text x="${padL + 8}" y="17" fill="#10B981" font-size="11.5" font-weight="800">💎 BÁN ÍT • NHU CẦU CAO (NGÁCH VÀNG)</text>
+    <text x="${padL + plotW - 8}" y="17" text-anchor="end" fill="#F97316" font-size="11.5" font-weight="800">🔥 BÁN NHIỀU • ĐÔNG ĐỐI THỦ</text>
+    <text x="${padL + 10}" y="${padT + plotH - 10}" fill="#38BDF8" font-size="11.5" font-weight="800">🌱 MỚI NỔI / ĐANG TEST</text>
     <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="${labelColor}" stroke-opacity="0.4" />
     <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="${labelColor}" stroke-opacity="0.4" />
-    <text x="${padL - 8}" y="${padT + 10}" text-anchor="end" fill="${labelColor}" font-size="10.5">${maxVar} biến thể</text>
-    <text x="${padL - 8}" y="${padT + plotH}" text-anchor="end" fill="${labelColor}" font-size="10.5">1</text>
-    <text x="${padL + plotW / 2}" y="${H - 10}" text-anchor="middle" fill="${labelColor}" font-size="11.5" font-weight="600">Số Ngày Chạy (1 → ${fmtNum(maxDays)} ngày) • Bấm vào bong bóng để mở chi tiết →</text>
+    <text x="${padL - 8}" y="${padT + 8}" text-anchor="end" fill="${labelColor}" font-size="10.5">100% Win</text>
+    <text x="${padL - 8}" y="${medY + 4}" text-anchor="end" fill="${labelColor}" font-size="10.5">50% Win</text>
+    <text x="${padL - 8}" y="${padT + plotH}" text-anchor="end" fill="${labelColor}" font-size="10.5">0%</text>
+    <text x="${padL + plotW / 2}" y="${H - 10}" text-anchor="middle" fill="${labelColor}" font-size="11.5" font-weight="600">Số lượng Fanpage đang chạy sản phẩm (TB: ${medPages} page) →</text>
   `;
+
+  function midOrY(v) { return v; }
 
   const placedLabels = [];
   const labelCands = [];
   for (const p of pts) {
-    const cx = xOf(p.d);
-    const cy = yOf(p.v);
-    const r = Math.max(5.5, Math.min(18, 5 + Math.sqrt(p.ws) * 0.45));
-    const col = p.lt.includes('s.shopee.vn') ? '#F97316' : (p.lt.includes('Shortlink') ? '#38BDF8' : '#10B981');
-    const isSel = p.id === state.selectedAdId;
+    const cx = xOf(p.pagesCount);
+    const cy = yOf(p.winRate);
+    const r = Math.max(7, Math.min(26, 6 + Math.sqrt(p.adsCount) * 0.95));
+    const col = colorMap[p.opportunityType] || '#818CF8';
+    const isSel = p.name === state.selectedProductName;
     html += `<circle class="matrix-bubble" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"
       fill="${col}" fill-opacity="${isSel ? '0.96' : '0.72'}"
-      stroke="${isSel ? '#FFFFFF' : col}" stroke-width="${isSel ? '2.5' : '1.1'}"
-      data-aid="${esc(p.id)}"></circle>`;
-    labelCands.push({ p, cx, cy, r, isSel, prio: isSel ? 9e12 : p.ws });
+      stroke="${isSel ? '#FFFFFF' : col}" stroke-width="${isSel ? '2.5' : '1.2'}"
+      data-bname="${esc(p.name)}"></circle>`;
+    labelCands.push({ p, cx, cy, r, isSel, prio: isSel ? 9e9 : (p.adsCount + p.pagesCount * 2) });
   }
 
   labelCands.sort((a, b) => b.prio - a.prio);
   for (const item of labelCands) {
-    const lbl = item.p.pn.slice(0, 18);
+    const lbl = item.p.name.slice(0, 18);
     const lx = item.cx;
     const ly = Math.max(30, item.cy - item.r - 5);
     const hw = lbl.length * 3.1 + 10;
     const overlap = placedLabels.some(b => Math.abs(lx - b.x) < (hw + b.w) && Math.abs(ly - b.y) < 15);
-    if (!overlap && placedLabels.length < 14) {
+    if (!overlap && placedLabels.length < 13) {
       placedLabels.push({ x: lx, y: ly, w: hw });
       html += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${isLight ? '#0F172A' : '#E2E8F0'}" font-size="10.5" font-weight="${item.isSel ? '800' : '600'}" style="pointer-events:none">${esc(lbl)}</text>`;
     }
@@ -246,148 +549,397 @@ function renderAdsMatrix(pts) {
   svg.innerHTML = html;
 
   svg.querySelectorAll('.matrix-bubble').forEach(el => {
-    const aid = el.dataset.aid;
-    const ad = pts.find(x => x.id === aid);
+    const pname = el.dataset.bname;
+    const prod = pts.find(x => x.name === pname);
     el.onmouseenter = () => {
-      if (!ad) return;
+      if (!prod) return;
       tooltip.style.display = 'block';
-      tooltip.innerHTML = `<strong>${esc(ad.pn)}</strong> (${esc(ad.lt)})<br/>
-        • Ngành: <strong>${esc(ad.cat)}</strong><br/>
-        • Chạy: <strong style="color:#FBBF24">${ad.d} ngày</strong> | Biến thể: <strong style="color:#38BDF8">${ad.v}</strong> | Win: <strong>${ad.ws}</strong><br/>
-        • ${esc(ad.hk.slice(0, 80))}`;
+      tooltip.innerHTML = `<strong>${esc(prod.name)}</strong><br/>
+        <span>${esc(prod.oppLabel)}</span><br/>
+        • <b>${fmtNum(prod.adsCount)}</b> Ads | <b>${fmtNum(prod.pagesCount)}</b> Fanpage (${prod.adsPerPage} ads/page)<br/>
+        • Win &ge;60d: <b>${prod.winRate}%</b> (TB ${prod.avgDays} ngày) | Mới &le;30d: <b>${prod.newPct}%</b>`;
     };
     el.onmousemove = e => {
       const rect = svg.parentElement.getBoundingClientRect();
-      tooltip.style.left = Math.min(rect.width - 315, Math.max(8, e.clientX - rect.left + 12)) + 'px';
+      tooltip.style.left = Math.min(rect.width - 280, Math.max(8, e.clientX - rect.left + 12)) + 'px';
       tooltip.style.top = Math.max(8, e.clientY - rect.top - 78) + 'px';
     };
     el.onmouseleave = () => { tooltip.style.display = 'none'; };
     el.onclick = () => {
-      state.selectedAdId = aid;
-      state.eLinkType = 'all';
-      state.eCategory = 'all';
-      state.eFormat = 'all';
-      state.eMinDays = 0;
-      state.q = ad.pn;
-      $('globalSearch').value = ad.pn;
-      $('eLinkType').value = 'all';
-      $('eCategory').value = 'all';
-      $('eFormat').value = 'all';
-      $('eMinDays').value = '0';
-      state.ePage = 1;
-      switchTab('explorer');
-      renderExplorer();
+      state.selectedProductName = pname;
+      renderProductAnalytics(state.paData);
     };
   });
 }
 
-function renderOverviewBars(list) {
-  const pgs = buildPageAggregates(list).sort((a, b) => b.adCount - a.adCount || b.totalVariants - a.totalVariants).slice(0, 12);
-  $('ovTopPagesMeta').textContent = `${fmtNum(new Set(list.map(a => a.pid || a.pn)).size)} Fanpage`;
-  const maxPg = Math.max(1, ...pgs.map(p => p.adCount));
-  $('ovTopPagesBars').innerHTML = pgs.map((p, idx) => {
-    const w = Math.max(6, Math.round((p.adCount / maxPg) * 100));
-    return `
-      <div class="dual-bar-row" data-ovpage="${esc(p.pn)}">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name" title="${esc(p.pn)}">${esc(p.pn)}</span></div>
-          <div class="db-right"><span class="db-metrics"><strong>${p.adCount}</strong> ads • max ${p.maxDays}d</span><span class="badge ${badgeClassForType(p.topType)}">${esc(p.topType.split(' ')[0])}</span></div>
-        </div>
-        <div class="db-tracks"><div class="db-track-row"><div class="db-track"><div class="db-fill-ads" style="width:${w}%"></div></div><div class="db-num">${p.totalVariants} var</div></div></div>
-      </div>
-    `;
-  }).join('') || '<div style="padding:16px;color:var(--text-dim)">Không có dữ liệu</div>';
-
-  $('ovTopPagesBars').querySelectorAll('[data-ovpage]').forEach(el => {
-    el.onclick = () => filterExplorerByPage(el.dataset.ovpage);
-  });
-
-  const catMap = {};
-  const fmtMap = {};
-  const ctaMap = {};
-  for (const a of list) {
-    catMap[a.cat] = (catMap[a.cat] || 0) + 1;
-    fmtMap[a.fmt] = (fmtMap[a.fmt] || 0) + 1;
-    ctaMap[a.cta] = (ctaMap[a.cta] || 0) + 1;
+function renderProductInspector(p) {
+  const box = $('paInspector');
+  if (!p) {
+    box.innerHTML = '<div class="inspector-empty">Chọn một sản phẩm để xem số Fanpage chạy, đối thủ dẫn đầu &amp; mẫu quảng cáo.</div>';
+    return;
   }
-  const cats = Object.entries(catMap).sort((a, b) => b[1] - a[1]).slice(0, 12);
-  $('ovCatMeta').textContent = `${Object.keys(catMap).length} ngành`;
-  const maxCat = Math.max(1, ...cats.map(c => c[1]));
-  $('ovCatBars').innerHTML = cats.map(([name, cnt], idx) => {
-    const w = Math.max(6, Math.round((cnt / maxCat) * 100));
-    return `
-      <div class="dual-bar-row" data-ovcat="${esc(name)}">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name" title="${esc(name)}">${esc(name)}</span></div>
-          <div class="db-right"><span class="db-metrics"><strong>${fmtNum(cnt)}</strong> ads (${((cnt / Math.max(1, list.length)) * 100).toFixed(1)}%)</span></div>
-        </div>
-        <div class="db-tracks"><div class="db-track-row"><div class="db-track"><div class="db-fill-pages" style="width:${w}%"></div></div></div></div>
+  const affPct = Math.round((p.affCount / Math.max(1, p.adsCount)) * 100);
+  box.innerHTML = `
+    <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
+      <span class="badge ${oppBadgeClass(p.opportunityType)}">${esc(p.oppLabel)}</span>
+      <div style="font-size:17px;font-weight:800;margin-top:6px">${esc(p.name)}</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(p.category)} • Aff ${affPct}% / Shop ${100 - affPct}%</div>
+    </div>
+
+    <div class="ins-stats" style="grid-template-columns:repeat(2,1fr)">
+      <div class="ins-stat"><b>${fmtNum(p.adsCount)}</b><span>Tổng Ads đang chạy</span></div>
+      <div class="ins-stat"><b>${fmtNum(p.pagesCount)}</b><span>Fanpage tham gia</span></div>
+      <div class="ins-stat"><b class="text-green">${p.winRate}%</b><span>Win &ge;60d (TB ${p.avgDays}d)</span></div>
+      <div class="ins-stat"><b style="color:#38BDF8">${p.newPct}%</b><span>Ads mới &le;30d (${p.newAds30d})</span></div>
+    </div>
+
+    <div class="ins-box">
+      <div class="ins-lbl">Top Fanpage Chạy Sản Phẩm Này (${p.adsPerPage} ads/page)</div>
+      <div class="ins-text" style="font-size:12px">
+        ${p.topPages.map((pg, i) => `
+          <div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${i + 1}. ${esc(pg.pn)}</strong></span>
+            <span style="flex-shrink:0;color:var(--amber);font-weight:700">${pg.adsCount} ads (${pg.maxDays}d)</span>
+          </div>
+        `).join('')}
       </div>
-    `;
-  }).join('');
-  $('ovCatBars').querySelectorAll('[data-ovcat]').forEach(el => {
+    </div>
+
+    <div class="ins-box">
+      <div class="ins-lbl">Mẫu Quảng Cáo &amp; Link Shopee</div>
+      <div class="ins-text" style="font-size:12px">
+        ${p.sampleAds.slice(0, 3).map(sa => `
+          <div style="padding:6px 0;border-bottom:1px solid var(--border)">
+            <div style="font-weight:700">${esc(sa.pn)} <span style="color:var(--text-dim);font-weight:400">• ${sa.d}d • ${sa.v} var</span></div>
+            <div style="color:var(--text-muted);margin:2px 0">${esc(sa.hk.slice(0, 95))}</div>
+            <div style="display:flex;gap:10px;font-size:11.5px">
+              <a href="${esc(libAdUrl(sa.id))}" target="_blank" rel="noopener" style="color:#A5B4FC">↗ Xem Ad FB</a>
+              ${sa.sl ? `<a href="${esc(sa.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">🛒 Link Shopee</a>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="ins-actions">
+      <button class="btn btn-primary btn-sm" id="paOpenAllAdsBtn" style="width:100%">📦 Mở Toàn Bộ ${fmtNum(p.adsCount)} Ads Của SP Này</button>
+    </div>
+  `;
+
+  $('paOpenAllAdsBtn').onclick = () => {
+    state.fSubproduct = p.name;
+    state.fCategory = 'all';
+    state.uniquePage = false;
+    $('fSubproduct').value = p.name;
+    $('fCategory').value = 'all';
+    $('fUniquePage').checked = false;
+    state.page = 1;
+    switchTab('explorer');
+    renderExplorer();
+  };
+}
+
+/* ============================================================================
+   TAB 2: RADAR NGÀNH & LINK
+   ============================================================================ */
+function renderRadar() {
+  const scope = getScopeAds();
+  const affAds = scope.filter(isAff);
+  const dirAds = scope.filter(a => !isAff(a));
+  const win60 = scope.filter(a => a.d >= 60).length;
+  const superWin = scope.filter(a => a.d >= 180).length;
+  const maxDays = scope.reduce((m, a) => Math.max(m, a.d), 0);
+
+  const dsBtn = document.querySelector(`.ds-btn[data-ds="${state.dataset}"] span`);
+  $('radarScopeLabel').textContent = `Đang phân tích: ${dsBtn ? dsBtn.textContent : state.dataset}`;
+  $('kpiTotal').textContent = fmtNum(scope.length);
+  $('kpiWinRate').textContent = `${scope.length ? Math.round((win60 / scope.length) * 100) : 0}%`;
+  $('kpiMaxDays').textContent = `${fmtNum(maxDays)} ngày`;
+  $('kpiSuperBadge').textContent = `${fmtNum(superWin)} Siêu Win ≥180d`;
+
+  const affPct = scope.length ? Math.round((affAds.length / scope.length) * 100) : 0;
+  const dirPct = 100 - affPct;
+  $('ratioAffBar').style.width = `${affPct}%`;
+  $('ratioDirBar').style.width = `${dirPct}%`;
+  $('kpiAff').textContent = fmtNum(affAds.length);
+  $('kpiAffSub').textContent = `${affPct}% tổng chiến dịch`;
+  $('kpiDir').textContent = fmtNum(dirAds.length);
+  $('kpiDirSub').textContent = `${dirPct}% tổng chiến dịch`;
+
+  const indMap = {};
+  for (const a of scope) indMap[a.cat] = (indMap[a.cat] || 0) + 1;
+  const inds = Object.entries(indMap).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const maxInd = Math.max(1, ...inds.map(x => x[1]));
+  $('industryBars').innerHTML = inds.map(([name, cnt]) => `
+    <div class="ind-row" data-radcat="${esc(name)}">
+      <div class="ind-name" title="${esc(name)}">${esc(name)}</div>
+      <div class="ind-track"><div class="ind-fill" style="width:${Math.max(4, Math.round((cnt / maxInd) * 100))}%"></div></div>
+      <div class="ind-val">${fmtNum(cnt)}</div>
+    </div>
+  `).join('');
+  $('industryBars').querySelectorAll('[data-radcat]').forEach(el => {
     el.onclick = () => {
-      state.eCategory = el.dataset.ovcat;
-      $('eCategory').value = state.eCategory;
-      state.ePage = 1;
+      state.fCategory = el.dataset.radcat;
+      $('fCategory').value = state.fCategory;
+      state.page = 1;
       switchTab('explorer');
       renderExplorer();
     };
   });
 
-  const fmts = Object.entries(fmtMap).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const maxFmt = Math.max(1, ...fmts.map(x => x[1]));
-  $('ovFormatBars').innerHTML = fmts.map(([name, cnt], idx) => {
-    const w = Math.max(6, Math.round((cnt / maxFmt) * 100));
-    return `
-      <div class="dual-bar-row" data-ovfmt="${esc(name)}">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name">${esc(name)}</span></div>
-          <div class="db-right"><span class="db-metrics"><strong>${fmtNum(cnt)}</strong> ads (${((cnt / Math.max(1, list.length)) * 100).toFixed(1)}%)</span></div>
-        </div>
-        <div class="db-tracks"><div class="db-track-row"><div class="db-track"><div class="db-fill-ads" style="width:${w}%;background:linear-gradient(90deg,#F59E0B,#EA580C)"></div></div></div></div>
+  const spotPool = (state.spotTab === 'aff' ? affAds : dirAds).slice().sort((a, b) => b.ws - a.ws || b.d - a.d).slice(0, 15);
+  const activeSpot = spotPool.find(a => a.id === state.selectedSpotId) || spotPool[0];
+  state.selectedSpotId = activeSpot?.id || null;
+
+  $('spotlightList').innerHTML = spotPool.map(a => `
+    <div class="spot-item ${a.id === state.selectedSpotId ? 'active' : ''}" data-spotid="${esc(a.id)}">
+      <div class="spot-top">
+        <span class="spot-page">${esc(a.pn)}</span>
+        <span class="badge ${linkBadgeClass(a.lt)}">${a.d} ngày • ${a.v} var</span>
       </div>
-    `;
-  }).join('');
-  $('ovFormatBars').querySelectorAll('[data-ovfmt]').forEach(el => {
+      <div class="spot-hook">${esc(a.hk)}</div>
+    </div>
+  `).join('');
+
+  $('spotlightList').querySelectorAll('[data-spotid]').forEach(el => {
     el.onclick = () => {
-      state.eFormat = el.dataset.ovfmt;
-      $('eFormat').value = state.eFormat;
-      state.ePage = 1;
-      switchTab('explorer');
+      state.selectedSpotId = el.dataset.spotid;
+      renderRadar();
+    };
+  });
+
+  renderSpotDetail(activeSpot);
+}
+
+function renderSpotDetail(a) {
+  const box = $('spotDetailBox');
+  if (!a) {
+    box.innerHTML = '<div class="inspector-empty">Chọn một chiến dịch bên trái để xem chi tiết.</div>';
+    return;
+  }
+  box.innerHTML = `
+    <div class="panel-head">
+      <div>
+        <h3>🎯 Chi Tiết Chiến Dịch Thắng</h3>
+        <p>${esc(a.pn)} • ${esc(a.cat)} • ${esc(a.sub)}</p>
+      </div>
+      <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span>
+    </div>
+    <div class="ins-box" style="margin-bottom:10px">
+      <div class="ins-lbl">Hook Mở Đầu &amp; Link Shopee</div>
+      <div class="ins-text" style="font-size:12.5px"><strong>${esc(a.hk)}</strong>
+<div style="margin-top:6px"><a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8;word-break:break-all">${esc(a.sl)}</a></div></div>
+    </div>
+    <div class="ins-box" style="margin-bottom:12px">
+      <div class="ins-lbl">Nội Dung Quảng Cáo (${a.d} ngày • ${a.v} biến thể • ${a.fmt} • ${a.cta})</div>
+      <div class="ins-text" style="font-size:12px;max-height:210px;overflow-y:auto;white-space:pre-wrap">${esc(a.b || a.t)}</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-primary btn-sm" href="${esc(libAdUrl(a.id))}" target="_blank" rel="noopener" style="text-decoration:none">↗ Mở Ad trên FB Library</a>
+      <button class="btn btn-ghost btn-sm" id="spotFilterPageBtn">👤 Xem Toàn Bộ Ads Của Page</button>
+    </div>
+  `;
+  $('spotFilterPageBtn').onclick = () => filterExplorerByPage(a.pn);
+}
+
+/* ============================================================================
+   TAB 3: KHO ADS CHI TIẾT (CARD + TABLE + INSPECTOR)
+   ============================================================================ */
+function getExplorerAds() {
+  const scope = getScopeAds();
+  const q = state.q.trim().toLowerCase();
+  let list = scope.filter(a => {
+    if (state.fLinkType === 'aff' && !isAff(a)) return false;
+    else if (state.fLinkType !== 'all' && state.fLinkType !== 'aff' && a.lt !== state.fLinkType) return false;
+    if (state.fCategory !== 'all' && a.cat !== state.fCategory) return false;
+    if (state.fSubproduct !== 'all' && a.sub !== state.fSubproduct) return false;
+    if (state.fMinDays > 0 && a.d < state.fMinDays) return false;
+    if (q && !matchSearch(a, q)) return false;
+    return true;
+  });
+
+  list.sort((a, b) => {
+    if (state.fSort === 'score') return b.ws - a.ws || b.d - a.d;
+    if (state.fSort === 'variants') return b.v - a.v || b.d - a.d;
+    if (state.fSort === 'new') return String(b.sd).localeCompare(String(a.sd)) || b.v - a.v;
+    return b.d - a.d || b.v - a.v;
+  });
+
+  if (state.uniquePage) {
+    const seen = new Set();
+    const dedup = [];
+    for (const a of list) {
+      const k = a.pid || a.pn || a.id;
+      if (!seen.has(k)) {
+        seen.add(k);
+        dedup.push(a);
+      }
+    }
+    list = dedup;
+  }
+  return list;
+}
+
+function renderExplorer() {
+  const sorted = getExplorerAds();
+  $('navTotalBadge').textContent = fmtNum(getScopeAds().length);
+  const limit = state.viewMode === 'cards' ? 24 : 40;
+  const totalPages = Math.max(1, Math.ceil(sorted.length / limit));
+  if (state.page > totalPages) state.page = 1;
+  const items = sorted.slice((state.page - 1) * limit, state.page * limit);
+
+  $('explorerCountText').textContent = `Hiển thị ${items.length} / ${fmtNum(sorted.length)} quảng cáo (Trang ${state.page}/${totalPages})`;
+  renderPager($('pagerBar'), state.page, totalPages, p => { state.page = p; renderExplorer(); });
+
+  const box = $('explorerContent');
+  if (!items.length) {
+    box.innerHTML = '<div style="padding:36px;text-align:center;color:var(--text-dim);background:var(--surface);border:1px solid var(--border);border-radius:14px">Không có quảng cáo khớp bộ lọc.</div>';
+    renderAdInspector(null);
+    return;
+  }
+
+  const active = items.find(x => x.id === state.selectedAd?.id) || items[0];
+  state.selectedAd = active;
+
+  if (state.viewMode === 'cards') {
+    box.innerHTML = `<div class="cards-grid">${items.map(a => `
+      <div class="ad-card ${a.id === active.id ? 'selected' : ''}" data-adid="${esc(a.id)}">
+        <div class="ad-card-head">
+          <div class="ad-page" title="${esc(a.pn)}">${esc(a.pn)}</div>
+          <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt.split(' ')[0])}</span>
+        </div>
+        <div class="ad-badges">
+          <span class="badge b-days">${a.d} ngày</span>
+          <span class="badge b-var">${a.v} biến thể</span>
+          <span class="badge b-cat">${esc(a.sub.slice(0, 26))}</span>
+        </div>
+        <div class="ad-body">${esc(a.hk || a.b)}</div>
+        <div class="ad-foot">
+          <span>${esc(a.fmt)} • ${esc(a.cta)}</span>
+          <a href="${esc(a.sl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#38BDF8;text-decoration:none">🛒 Link Shopee</a>
+        </div>
+      </div>
+    `).join('')}</div>`;
+  } else {
+    box.innerHTML = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th><th>Fanpage &amp; Hook</th><th>Sản Phẩm</th><th>Loại Link</th><th>Ngày Chạy</th><th>Biến Thể</th><th>Format / CTA</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map((a, idx) => `
+              <tr class="${a.id === active.id ? 'selected' : ''}" data-adid="${esc(a.id)}">
+                <td style="font-weight:700;color:var(--text-dim)">${(state.page - 1) * limit + idx + 1}</td>
+                <td>
+                  <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.pn)}</div>
+                  <div style="font-size:11px;color:var(--text-dim);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.hk)}</div>
+                </td>
+                <td style="font-size:11.5px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.sub)}</td>
+                <td><span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span></td>
+                <td style="font-weight:800;color:#FBBF24">${a.d}d</td>
+                <td style="font-weight:800;color:#38BDF8">${a.v}</td>
+                <td style="font-size:11.5px">${esc(a.fmt)} | ${esc(a.cta)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  box.querySelectorAll('[data-adid]').forEach(el => {
+    el.onclick = () => {
+      state.selectedAd = items.find(x => x.id === el.dataset.adid) || null;
       renderExplorer();
     };
   });
 
-  const ctas = Object.entries(ctaMap).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const maxCta = Math.max(1, ...ctas.map(x => x[1]));
-  $('ovCtaBars').innerHTML = ctas.map(([name, cnt], idx) => {
-    const w = Math.max(6, Math.round((cnt / maxCta) * 100));
-    return `
-      <div class="dual-bar-row">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name">${esc(name)}</span></div>
-          <div class="db-right"><span class="db-metrics"><strong>${fmtNum(cnt)}</strong> ads (${((cnt / Math.max(1, list.length)) * 100).toFixed(1)}%)</span></div>
-        </div>
-        <div class="db-tracks"><div class="db-track-row"><div class="db-track"><div class="db-fill-pages" style="width:${w}%;background:linear-gradient(90deg,#38BDF8,#6366F1)"></div></div></div></div>
+  renderAdInspector(active);
+}
+
+function renderAdInspector(a) {
+  const box = $('inspectorDrawer');
+  if (!a) {
+    box.innerHTML = '<div class="inspector-empty">Chọn một quảng cáo để xem nội dung, link Shopee &amp; Meta Ads Library.</div>';
+    return;
+  }
+  box.innerHTML = `
+    <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
+      <span class="badge ${linkBadgeClass(a.lt)}">${esc(a.lt)}</span>
+      <div style="font-size:16px;font-weight:800;margin-top:6px">${esc(a.pn)}</div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(a.cat)} • ${esc(a.sub)}</div>
+    </div>
+    <div class="ins-stats" style="grid-template-columns:repeat(2,1fr)">
+      <div class="ins-stat"><b class="text-amber">${a.d} ngày</b><span>Bắt đầu ${esc(a.sd)}</span></div>
+      <div class="ins-stat"><b style="color:#38BDF8">${a.v}</b><span>Biến thể / Win ${a.ws}</span></div>
+      <div class="ins-stat"><b>${esc(a.fmt)}</b><span>Định dạng</span></div>
+      <div class="ins-stat"><b class="text-green">${esc(a.cta)}</b><span>CTA</span></div>
+    </div>
+    <div class="ins-box">
+      <div class="ins-lbl">Link Shopee Trong Ad</div>
+      <div class="ins-text" style="font-size:12px;word-break:break-all">
+        ${a.sl ? `<a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">${esc(a.sl)}</a>` : 'Không có URL trực tiếp'}
+        ${a.lu ? `<div style="margin-top:4px;color:var(--text-dim)">Link đích: <a href="${esc(a.lu)}" target="_blank" rel="noopener" style="color:#A5B4FC">${esc(a.lu)}</a></div>` : ''}
       </div>
-    `;
-  }).join('');
+    </div>
+    <div class="ins-box">
+      <div class="ins-lbl">Tiêu Đề &amp; Nội Dung Quảng Cáo</div>
+      <div class="ins-text" style="font-size:12px;max-height:210px;overflow-y:auto;white-space:pre-wrap">${a.t ? `<strong>${esc(a.t)}</strong>\n\n` : ''}${esc(a.b || '(Không có nội dung text)')}</div>
+    </div>
+    <div class="ins-actions" style="flex-wrap:wrap">
+      <a class="btn btn-primary btn-sm" href="${esc(libAdUrl(a.id))}" target="_blank" rel="noopener" style="text-decoration:none">↗ Xem Ad trên FB</a>
+      <button class="btn btn-ghost btn-sm" id="insCopyShopee">📋 Copy Link Shopee</button>
+      <button class="btn btn-ghost btn-sm" id="insFilterPage" style="width:100%">👤 Lọc Toàn Bộ Ads Của Page Này</button>
+    </div>
+  `;
+  $('insCopyShopee').onclick = async () => {
+    try { await navigator.clipboard.writeText(a.sl || a.lu || ''); toast('Đã copy link Shopee!'); } catch { toast(a.sl || ''); }
+  };
+  $('insFilterPage').onclick = () => filterExplorerByPage(a.pn);
 }
 
 function filterExplorerByPage(pageName) {
   state.q = pageName;
+  state.uniquePage = false;
   $('globalSearch').value = pageName;
-  state.ePage = 1;
+  $('fUniquePage').checked = false;
+  state.page = 1;
   switchTab('explorer');
   renderExplorer();
 }
 
 /* ============================================================================
-   TAB 2: FANPAGE RANKING
+   TAB 4: XẾP HẠNG FANPAGE
    ============================================================================ */
+function buildPageAggregates(ads) {
+  const map = new Map();
+  for (const a of ads) {
+    const key = a.pid || a.pn || a.id;
+    let rec = map.get(key);
+    if (!rec) {
+      rec = { pid: a.pid, pn: a.pn || key, adCount: 0, totalVariants: 0, maxDays: 0, bestScore: 0, bestAd: a, typeCounts: {}, fmtCounts: {}, ctaCounts: {} };
+      map.set(key, rec);
+    }
+    rec.adCount++;
+    rec.totalVariants += a.v;
+    if (a.d > rec.maxDays) rec.maxDays = a.d;
+    if (a.ws > rec.bestScore) { rec.bestScore = a.ws; rec.bestAd = a; }
+    rec.typeCounts[a.lt] = (rec.typeCounts[a.lt] || 0) + 1;
+    rec.fmtCounts[a.fmt] = (rec.fmtCounts[a.fmt] || 0) + 1;
+    rec.ctaCounts[a.cta] = (rec.ctaCounts[a.cta] || 0) + 1;
+  }
+  const topKey = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+  return [...map.values()].map(r => ({
+    pid: r.pid, pn: r.pn, adCount: r.adCount, totalVariants: r.totalVariants, maxDays: r.maxDays,
+    bestScore: r.bestScore, topType: topKey(r.typeCounts), topFmt: topKey(r.fmtCounts), topCta: topKey(r.ctaCounts),
+    sampleLink: r.bestAd.sl, sampleAdId: r.bestAd.id, sampleHook: r.bestAd.hk,
+  }));
+}
+
 function renderPagesTab() {
-  const q = state.q.toLowerCase();
+  const q = state.q.trim().toLowerCase();
   const filtered = ALL_PAGES.filter(p => {
     if (state.pgLinkType !== 'all' && p.topType !== state.pgLinkType) return false;
     if (p.adCount < state.pgMinAds) return false;
@@ -415,578 +967,31 @@ function renderPagesTab() {
   $('pgCountText').textContent = `Hiển thị ${items.length} / ${fmtNum(filtered.length)} Fanpage (Trang ${state.pgPage}/${totalPages})`;
   renderPager($('pgPager'), state.pgPage, totalPages, p => { state.pgPage = p; renderPagesTab(); });
 
-  $('pgTbody').innerHTML = items.map((p, idx) => {
-    const rank = (state.pgPage - 1) * limit + idx + 1;
-    return `
-      <tr>
-        <td style="font-weight:700;color:var(--text-dim)">${rank}</td>
-        <td>
-          <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.pn)}">${esc(p.pn)}</div>
-          <div style="font-size:11px;color:var(--text-dim)">ID: ${esc(p.pid || '-')}</div>
-        </td>
-        <td style="font-weight:800;color:#FBBF24">${fmtNum(p.adCount)}</td>
-        <td style="font-weight:700;color:#38BDF8">${fmtNum(p.totalVariants)}</td>
-        <td style="font-weight:700;color:#34D399">${p.maxDays} ngày</td>
-        <td><span class="badge ${badgeClassForType(p.topType)}">${esc(p.topType)}</span></td>
-        <td style="font-size:11.5px">${esc(p.topFmt)}<br/><span style="color:var(--text-dim)">${esc(p.topCta)}</span></td>
-        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-          ${p.sampleLink ? `<a href="${esc(p.sampleLink)}" target="_blank" rel="noopener" style="color:#38BDF8;text-decoration:none">${esc(p.sampleLink)}</a>` : '-'}
-        </td>
-        <td style="white-space:nowrap">
-          <button class="btn btn-primary btn-sm" data-filterpg="${esc(p.pn)}">📦 Xem Ads</button>
-          <a class="btn btn-ghost btn-sm" href="${esc(libPageUrl(p.pid, p.sampleAdId))}" target="_blank" rel="noopener" style="text-decoration:none">↗ FB</a>
-        </td>
-      </tr>
-    `;
-  }).join('') || '<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--text-dim)">Không có Fanpage phù hợp.</td></tr>';
+  $('pgTbody').innerHTML = items.map((p, idx) => `
+    <tr>
+      <td style="font-weight:700;color:var(--text-dim)">${(state.pgPage - 1) * limit + idx + 1}</td>
+      <td>
+        <div style="font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.pn)}</div>
+        <div style="font-size:11px;color:var(--text-dim)">ID: ${esc(p.pid || '-')}</div>
+      </td>
+      <td style="font-weight:800;color:#FBBF24">${fmtNum(p.adCount)}</td>
+      <td style="font-weight:700;color:#38BDF8">${fmtNum(p.totalVariants)}</td>
+      <td style="font-weight:700;color:#34D399">${p.maxDays} ngày</td>
+      <td><span class="badge ${linkBadgeClass(p.topType)}">${esc(p.topType)}</span></td>
+      <td style="font-size:11.5px">${esc(p.topFmt)}<br/><span style="color:var(--text-dim)">${esc(p.topCta)}</span></td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+        ${p.sampleLink ? `<a href="${esc(p.sampleLink)}" target="_blank" rel="noopener" style="color:#38BDF8;text-decoration:none">${esc(p.sampleLink)}</a>` : '-'}
+      </td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-primary btn-sm" data-filterpg="${esc(p.pn)}">📦 Xem Ads</button>
+        <a class="btn btn-ghost btn-sm" href="${esc(libPageUrl(p.pid, p.sampleAdId))}" target="_blank" rel="noopener" style="text-decoration:none">↗ FB</a>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--text-dim)">Không có Fanpage phù hợp.</td></tr>';
 
   $('pgTbody').querySelectorAll('[data-filterpg]').forEach(btn => {
     btn.onclick = () => filterExplorerByPage(btn.dataset.filterpg);
   });
-}
-
-/* ============================================================================
-   TAB 3: EXPLORER
-   ============================================================================ */
-function getExplorerAds() {
-  const q = state.q.toLowerCase();
-  const filtered = ALL_ADS.filter(a => {
-    if (state.eLinkType !== 'all' && a.lt !== state.eLinkType) return false;
-    if (state.eCategory !== 'all' && a.cat !== state.eCategory) return false;
-    if (state.eProduct !== 'all' && a.sub !== state.eProduct) return false;
-    if (state.eFormat !== 'all' && a.fmt !== state.eFormat) return false;
-    if (state.eMinDays > 0 && a.d < state.eMinDays) return false;
-    if (!matchSearch(a, q)) return false;
-    return true;
-  });
-  filtered.sort((a, b) => {
-    if (state.eSort === 'days') return b.d - a.d || b.v - a.v;
-    if (state.eSort === 'variants') return b.v - a.v || b.d - a.d;
-    if (state.eSort === 'newest') return String(b.sd).localeCompare(String(a.sd)) || b.v - a.v;
-    return b.ws - a.ws || b.d - a.d;
-  });
-  return filtered;
-}
-
-function renderExplorer() {
-  const sorted = getExplorerAds();
-  $('navExpBadge').textContent = fmtNum(ALL_ADS.length);
-  const limit = 48;
-  const totalPages = Math.max(1, Math.ceil(sorted.length / limit));
-  if (state.ePage > totalPages) state.ePage = 1;
-  const items = sorted.slice((state.ePage - 1) * limit, state.ePage * limit);
-
-  $('expCountText').textContent = `Hiển thị ${items.length} / ${fmtNum(sorted.length)} quảng cáo (Trang ${state.ePage}/${totalPages})`;
-  renderPager($('expPager'), state.ePage, totalPages, p => { state.ePage = p; renderExplorer(); });
-
-  if (!items.length) {
-    $('expTbody').innerHTML = '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--text-dim)">Không có quảng cáo khớp bộ lọc.</td></tr>';
-    renderAdInspector(null);
-    return;
-  }
-
-  const active = items.find(x => x.id === state.selectedAdId) || items[0];
-  state.selectedAdId = active.id;
-
-  $('expTbody').innerHTML = items.map((a, idx) => {
-    const rank = (state.ePage - 1) * limit + idx + 1;
-    return `
-      <tr class="${a.id === active.id ? 'selected' : ''}" data-adid="${esc(a.id)}">
-        <td style="font-weight:700;color:var(--text-dim)">${rank}</td>
-        <td>
-          <div style="font-weight:700;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(a.pn)}">${esc(a.pn)}</div>
-          <div style="font-size:11px;color:var(--text-dim);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.hk)}</div>
-        </td>
-        <td style="font-size:11.5px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(a.cat)}">${esc(a.cat)}</td>
-        <td><span class="badge ${badgeClassForType(a.lt)}">${esc(a.lt)}</span></td>
-        <td style="font-weight:800;color:#FBBF24">${a.d} ngày<br/><span style="font-size:10.5px;color:var(--text-dim);font-weight:400">${esc(a.sd)}</span></td>
-        <td style="font-weight:800;color:#38BDF8">${a.v}</td>
-        <td style="font-size:11.5px">${esc(a.fmt)}<br/><span style="color:var(--text-dim)">${esc(a.cta)}</span></td>
-      </tr>
-    `;
-  }).join('');
-
-  $('expTbody').querySelectorAll('tr[data-adid]').forEach(tr => {
-    tr.onclick = () => {
-      state.selectedAdId = tr.dataset.adid;
-      renderExplorer();
-    };
-  });
-
-  renderAdInspector(active);
-}
-
-function renderAdInspector(a) {
-  const box = $('expInspector');
-  if (!a) {
-    box.innerHTML = '<div class="inspector-empty">Chọn một quảng cáo để xem đầy đủ nội dung &amp; link Shopee.</div>';
-    return;
-  }
-  box.innerHTML = `
-    <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
-      <span class="badge ${badgeClassForType(a.lt)}">${esc(a.lt)}</span>
-      <div style="font-size:16px;font-weight:800;margin-top:6px">${esc(a.pn)}</div>
-      <div style="font-size:12px;color:var(--text-dim);margin-top:2px">${esc(a.cat)} • ${esc(a.sub)}</div>
-    </div>
-
-    <div class="ins-stats" style="grid-template-columns:repeat(2,1fr)">
-      <div class="ins-stat"><b class="text-amber">${a.d} ngày</b><span>Thời gian chạy (${esc(a.sd)})</span></div>
-      <div class="ins-stat"><b style="color:#38BDF8">${a.v}</b><span>Biến thể / Win ${a.ws}</span></div>
-      <div class="ins-stat"><b>${esc(a.fmt)}</b><span>Định dạng</span></div>
-      <div class="ins-stat"><b class="text-green">${esc(a.cta)}</b><span>CTA</span></div>
-    </div>
-
-    <div class="ins-box">
-      <div class="ins-lbl">Link Shopee Trong Ad</div>
-      <div class="ins-text" style="font-size:12px;word-break:break-all">
-        ${a.sl ? `<a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">${esc(a.sl)}</a>` : 'Không có URL trực tiếp'}
-        ${a.lu ? `<div style="margin-top:4px;color:var(--text-dim)">Link đích: <a href="${esc(a.lu)}" target="_blank" rel="noopener" style="color:#A5B4FC">${esc(a.lu)}</a></div>` : ''}
-      </div>
-    </div>
-
-    <div class="ins-box">
-      <div class="ins-lbl">Tiêu Đề &amp; Nội Dung Quảng Cáo</div>
-      <div class="ins-text" style="font-size:12px;max-height:220px;overflow-y:auto;white-space:pre-wrap">${a.t ? `<strong>${esc(a.t)}</strong>\n\n` : ''}${esc(a.b || '(Không có nội dung text)')}</div>
-    </div>
-
-    <div class="ins-actions" style="flex-wrap:wrap">
-      <a class="btn btn-primary btn-sm" href="${esc(libAdUrl(a.id))}" target="_blank" rel="noopener" style="text-decoration:none">↗ Xem Ad trên FB</a>
-      <button class="btn btn-ghost btn-sm" id="insCopyShopee">📋 Copy Link Shopee</button>
-      <button class="btn btn-ghost btn-sm" id="insFilterPage" style="width:100%">👤 Lọc Toàn Bộ Ads Của Page Này</button>
-    </div>
-  `;
-
-  $('insCopyShopee').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(a.sl || a.lu || '');
-      toast('Đã copy link Shopee!');
-    } catch {
-      toast(a.sl || 'Không có link');
-    }
-  };
-  $('insFilterPage').onclick = () => filterExplorerByPage(a.pn);
-}
-
-/* ============================================================================
-   TAB 4: LỌC SẢN PHẨM (SỐ FANPAGE & SỐ ADS CHẠY)
-   ============================================================================ */
-const UNNAMED_PRODUCTS = new Set([
-  'Sản Phẩm Tiện Ích Khác',
-  'Chỉ Gắn Link Shopee (Ẩn Tên SP)',
-]);
-
-function buildProductAggregates(ads) {
-  const map = new Map();
-  for (const a of ads) {
-    const key = a.sub || 'Sản Phẩm Tiện Ích Khác';
-    let rec = map.get(key);
-    if (!rec) {
-      rec = {
-        name: key,
-        cat: a.cat,
-        isNamed: !UNNAMED_PRODUCTS.has(key),
-        ads: [],
-        pagesMap: new Map(),
-        adCount: 0,
-        totalVariants: 0,
-        maxDays: 0,
-        affCount: 0,
-        directCount: 0,
-        catCounts: {},
-      };
-      map.set(key, rec);
-    }
-    rec.ads.push(a);
-    rec.adCount++;
-    rec.totalVariants += a.v;
-    if (a.d > rec.maxDays) rec.maxDays = a.d;
-    if (a.lt.includes('s.shopee.vn') || a.lt.includes('Shortlink')) rec.affCount++;
-    else rec.directCount++;
-    rec.catCounts[a.cat] = (rec.catCounts[a.cat] || 0) + 1;
-
-    const pkey = a.pid || a.pn || a.id;
-    let pg = rec.pagesMap.get(pkey);
-    if (!pg) {
-      pg = { pid: a.pid, pn: a.pn || pkey, adCount: 0, variants: 0, maxDays: 0, sampleAdId: a.id, sampleLink: a.sl };
-      rec.pagesMap.set(pkey, pg);
-    }
-    pg.adCount++;
-    pg.variants += a.v;
-    if (a.d > pg.maxDays) pg.maxDays = a.d;
-  }
-
-  return [...map.values()].map(r => {
-    const mainCat = Object.entries(r.catCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || r.cat;
-    const pages = [...r.pagesMap.values()].sort((a, b) => b.adCount - a.adCount || b.variants - a.variants);
-    const topAds = [...r.ads].sort((a, b) => b.ws - a.ws || b.d - a.d).slice(0, 6);
-    const affPct = Math.round((r.affCount / Math.max(1, r.adCount)) * 100);
-    const directPct = 100 - affPct;
-    return {
-      name: r.name,
-      cat: mainCat,
-      isNamed: r.isNamed,
-      pageCount: pages.length,
-      adCount: r.adCount,
-      totalVariants: r.totalVariants,
-      maxDays: r.maxDays,
-      affCount: r.affCount,
-      directCount: r.directCount,
-      affPct,
-      directPct,
-      topPages: pages.slice(0, 8),
-      topAds,
-      sampleLink: topAds[0]?.sl || '',
-    };
-  });
-}
-
-function getFilteredProducts() {
-  const q = state.q.toLowerCase();
-  const filtered = ALL_PRODUCTS.filter(pr => {
-    if (state.prClarity === 'named' && !pr.isNamed) return false;
-    if (state.prCategory !== 'all' && pr.cat !== state.prCategory) return false;
-    if (pr.pageCount < state.prMinPages) return false;
-    if (pr.adCount < state.prMinAds) return false;
-    if (state.ovType !== 'all') {
-      // Respect sidebar quick link filter if active
-      if (state.ovType.includes('s.shopee.vn') || state.ovType.includes('Shortlink')) {
-        if (pr.affCount === 0) return false;
-      } else if (pr.directCount === 0) {
-        return false;
-      }
-    }
-    if (state.prQuick === 'hot_pages' && pr.pageCount < 10) return false;
-    if (state.prQuick === 'aff_heavy' && pr.affPct < 60) return false;
-    if (state.prQuick === 'direct_heavy' && pr.directPct < 60) return false;
-    if (q) {
-      const hay = `${pr.name} ${pr.cat} ${pr.topPages.map(p => p.pn).join(' ')}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  filtered.sort((a, b) => {
-    if (state.prSort === 'ads') return b.adCount - a.adCount || b.pageCount - a.pageCount;
-    if (state.prSort === 'variants') return b.totalVariants - a.totalVariants || b.pageCount - a.pageCount;
-    if (state.prSort === 'aff') return b.affPct - a.affPct || b.pageCount - a.pageCount;
-    if (state.prSort === 'days') return b.maxDays - a.maxDays || b.pageCount - a.pageCount;
-    return b.pageCount - a.pageCount || b.adCount - a.adCount;
-  });
-  return filtered;
-}
-
-function renderProductsTab() {
-  if (!ALL_PRODUCTS.length) return;
-  const namedCount = ALL_PRODUCTS.filter(p => p.isNamed).length;
-  $('navProdBadge').textContent = fmtNum(namedCount);
-
-  const list = getFilteredProducts();
-  const totAds = list.reduce((s, p) => s + p.adCount, 0);
-  const uniqPages = new Set();
-  list.forEach(pr => pr.topPages.forEach(pg => uniqPages.add(pg.pid || pg.pn)));
-  const avgAds = list.length ? Math.round(totAds / list.length) : 0;
-
-  $('prTotProds').textContent = fmtNum(list.length);
-  $('prTotAds').textContent = fmtNum(totAds);
-  $('prTotSub').textContent = `TB ${fmtNum(avgAds)} Ads/dòng SP`;
-  $('prHotPages').textContent = fmtNum(list.filter(p => p.pageCount >= 10).length);
-  $('prAffHeavy').textContent = fmtNum(list.filter(p => p.affPct >= 60).length);
-  $('prDirHeavy').textContent = fmtNum(list.filter(p => p.directPct >= 60).length);
-
-  renderProdMatrix(list.slice(0, 80));
-  renderProdDualCharts(list);
-
-  const limit = 30;
-  const totalPages = Math.max(1, Math.ceil(list.length / limit));
-  if (state.prPage > totalPages) state.prPage = 1;
-  const items = list.slice((state.prPage - 1) * limit, state.prPage * limit);
-
-  $('prCountText').textContent = `Hiển thị ${items.length} / ${fmtNum(list.length)} dòng sản phẩm (Trang ${state.prPage}/${totalPages})`;
-  renderPager($('prPager'), state.prPage, totalPages, p => { state.prPage = p; renderProductsTab(); });
-
-  if (!items.length) {
-    $('prTbody').innerHTML = '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--text-dim)">Không có sản phẩm khớp bộ lọc.</td></tr>';
-    renderProductInspector(null);
-    return;
-  }
-
-  const active = list.find(x => x.name === state.selectedProdName) || items[0];
-  state.selectedProdName = active.name;
-
-  $('prTbody').innerHTML = items.map((pr, idx) => {
-    const rank = (state.prPage - 1) * limit + idx + 1;
-    return `
-      <tr class="${pr.name === active.name ? 'selected' : ''}" data-prname="${esc(pr.name)}">
-        <td style="font-weight:700;color:var(--text-dim)">${rank}</td>
-        <td>
-          <div style="font-weight:700;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(pr.name)}">${esc(pr.name)}</div>
-          <div style="font-size:11px;color:var(--text-dim)">${esc(pr.cat)}</div>
-        </td>
-        <td style="font-weight:800;color:#34D399">${fmtNum(pr.pageCount)} Page</td>
-        <td style="font-weight:800;color:#FBBF24">${fmtNum(pr.adCount)} Ads</td>
-        <td style="font-weight:700;color:#38BDF8">${fmtNum(pr.totalVariants)}</td>
-        <td>${pr.maxDays} ngày</td>
-        <td>
-          <span class="badge ${pr.affPct >= 60 ? 'b-aff' : (pr.directPct >= 60 ? 'b-direct' : 'b-short')}">
-            Aff ${pr.affPct}% / Shop ${pr.directPct}%
-          </span>
-        </td>
-      </tr>
-    `;
-  }).join('');
-
-  $('prTbody').querySelectorAll('tr[data-prname]').forEach(tr => {
-    tr.onclick = () => {
-      state.selectedProdName = tr.dataset.prname;
-      renderProductsTab();
-    };
-  });
-
-  renderProductInspector(active);
-}
-
-function renderProdMatrix(pts) {
-  const svg = $('prodMatrixSvg');
-  const tooltip = $('prodMatrixTooltip');
-  if (!svg || !tooltip) return;
-  const W = 1000, H = 345, padL = 62, padR = 28, padT = 44, padB = 40;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const isLight = state.theme === 'light';
-  const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
-  const labelColor = isLight ? '#475569' : '#94A3B8';
-
-  if (!pts.length) {
-    svg.innerHTML = `<text x="500" y="165" text-anchor="middle" fill="${labelColor}" font-size="14">Không có sản phẩm nào phù hợp để vẽ biểu đồ.</text>`;
-    return;
-  }
-
-  const maxPages = Math.max(10, ...pts.map(p => p.pageCount));
-  const maxAds = Math.max(10, ...pts.map(p => p.adCount));
-  const xOf = pc => padL + (Math.sqrt(Math.max(0, pc)) / Math.sqrt(maxPages)) * plotW;
-  const yOf = ac => padT + (1 - Math.sqrt(Math.max(0, ac)) / Math.sqrt(maxAds)) * plotH;
-  const midX = xOf(Math.min(20, maxPages * 0.45));
-  const midY = yOf(Math.min(40, maxAds * 0.45));
-
-  let html = `
-    <rect x="${midX}" y="${padT}" width="${Math.max(0, padL + plotW - midX)}" height="${Math.max(0, midY - padT)}" fill="rgba(16,185,129,0.07)" />
-    <line x1="${midX}" y1="${padT}" x2="${midX}" y2="${padT + plotH}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
-    <line x1="${padL}" y1="${midY}" x2="${padL + plotW}" y2="${midY}" stroke="${gridColor}" stroke-dasharray="5,5" stroke-width="1.5" />
-    <text x="${padL + plotW - 8}" y="18" text-anchor="end" fill="#10B981" font-size="11.5" font-weight="800">🔥 SẢN PHẨM HOT: NHIỀU FANPAGE &amp; NHIỀU ADS</text>
-    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="${labelColor}" stroke-opacity="0.4" />
-    <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="${labelColor}" stroke-opacity="0.4" />
-    <text x="${padL - 8}" y="${padT + 10}" text-anchor="end" fill="${labelColor}" font-size="10.5">${fmtNum(maxAds)} ads</text>
-    <text x="${padL - 8}" y="${padT + plotH}" text-anchor="end" fill="${labelColor}" font-size="10.5">1</text>
-    <text x="${padL + plotW / 2}" y="${H - 10}" text-anchor="middle" fill="${labelColor}" font-size="11.5" font-weight="600">Số Fanpage Cùng Chạy (1 → ${fmtNum(maxPages)} Fanpage) • Độ to bong bóng = Tổng biến thể →</text>
-  `;
-
-  const placedLabels = [];
-  const labelCands = [];
-  for (const p of pts) {
-    const cx = xOf(p.pageCount);
-    const cy = yOf(p.adCount);
-    const r = Math.max(7, Math.min(24, 6 + Math.sqrt(p.totalVariants) * 0.5));
-    const col = p.affPct >= 60 ? '#F97316' : (p.directPct >= 60 ? '#10B981' : '#38BDF8');
-    const isSel = p.name === state.selectedProdName;
-    html += `<circle class="matrix-bubble" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"
-      fill="${col}" fill-opacity="${isSel ? '0.96' : '0.74'}"
-      stroke="${isSel ? '#FFFFFF' : col}" stroke-width="${isSel ? '2.5' : '1.2'}"
-      data-prbid="${esc(p.name)}"></circle>`;
-    labelCands.push({ p, cx, cy, r, isSel, prio: isSel ? 9e12 : (p.pageCount * 10 + p.adCount) });
-  }
-
-  labelCands.sort((a, b) => b.prio - a.prio);
-  for (const item of labelCands) {
-    const lbl = item.p.name.slice(0, 20);
-    const lx = item.cx;
-    const ly = Math.max(30, item.cy - item.r - 5);
-    const hw = lbl.length * 3.1 + 10;
-    const overlap = placedLabels.some(b => Math.abs(lx - b.x) < (hw + b.w) && Math.abs(ly - b.y) < 15);
-    if (!overlap && placedLabels.length < 14) {
-      placedLabels.push({ x: lx, y: ly, w: hw });
-      html += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${isLight ? '#0F172A' : '#E2E8F0'}" font-size="10.5" font-weight="${item.isSel ? '800' : '600'}" style="pointer-events:none">${esc(lbl)}</text>`;
-    }
-  }
-  svg.innerHTML = html;
-
-  svg.querySelectorAll('.matrix-bubble').forEach(el => {
-    const name = el.dataset.prbid;
-    const pr = pts.find(x => x.name === name);
-    el.onmouseenter = () => {
-      if (!pr) return;
-      tooltip.style.display = 'block';
-      tooltip.innerHTML = `<strong>${esc(pr.name)}</strong><br/>
-        • Ngành: <strong>${esc(pr.cat)}</strong><br/>
-        • Số Fanpage chạy: <strong style="color:#34D399">${fmtNum(pr.pageCount)} Page</strong><br/>
-        • Số Ads đang chạy: <strong style="color:#FBBF24">${fmtNum(pr.adCount)} Ads</strong> (${fmtNum(pr.totalVariants)} biến thể)<br/>
-        • Affiliate: <strong>${pr.affPct}%</strong> | Shop trực tiếp: <strong>${pr.directPct}%</strong>`;
-    };
-    el.onmousemove = e => {
-      const rect = svg.parentElement.getBoundingClientRect();
-      tooltip.style.left = Math.min(rect.width - 310, Math.max(8, e.clientX - rect.left + 12)) + 'px';
-      tooltip.style.top = Math.max(8, e.clientY - rect.top - 78) + 'px';
-    };
-    el.onmouseleave = () => { tooltip.style.display = 'none'; };
-    el.onclick = () => {
-      state.selectedProdName = name;
-      renderProductsTab();
-    };
-  });
-}
-
-function renderProdDualCharts(list) {
-  const tops = list.slice(0, 15);
-  $('prTopBarsMeta').textContent = `Top ${tops.length} / ${list.length}`;
-  const maxAds = Math.max(1, ...tops.map(x => x.adCount));
-  const maxPgs = Math.max(1, ...tops.map(x => x.pageCount));
-
-  $('prodTopDualBars').innerHTML = tops.map((pr, idx) => {
-    const aW = Math.max(5, Math.round((pr.adCount / maxAds) * 100));
-    const pW = Math.max(5, Math.round((pr.pageCount / maxPgs) * 100));
-    const isSel = pr.name === state.selectedProdName;
-    return `
-      <div class="dual-bar-row ${isSel ? 'selected' : ''}" data-prtop="${esc(pr.name)}">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name" title="${esc(pr.name)}">${esc(pr.name)}</span></div>
-          <div class="db-right"><span class="db-metrics">${esc(pr.cat.split('&')[0].trim())}</span><span class="badge ${pr.affPct >= 60 ? 'b-aff' : 'b-direct'}">Aff ${pr.affPct}%</span></div>
-        </div>
-        <div class="db-tracks">
-          <div class="db-track-row">
-            <div class="db-track"><div class="db-fill-ads" style="width:${aW}%"></div></div>
-            <div class="db-num" style="color:#A5B4FC">${fmtNum(pr.adCount)} ads</div>
-          </div>
-          <div class="db-track-row">
-            <div class="db-track"><div class="db-fill-pages" style="width:${pW}%"></div></div>
-            <div class="db-num" style="color:#34D399">${fmtNum(pr.pageCount)} Page</div>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('') || '<div style="padding:20px;text-align:center;color:var(--text-dim)">Chưa có sản phẩm phù hợp</div>';
-
-  $('prodTopDualBars').querySelectorAll('[data-prtop]').forEach(el => {
-    el.onclick = () => {
-      state.selectedProdName = el.dataset.prtop;
-      renderProductsTab();
-    };
-  });
-
-  // Category Dual Bars (Ads + Fanpages)
-  const catMap = new Map();
-  for (const pr of list) {
-    let c = catMap.get(pr.cat);
-    if (!c) {
-      c = { name: pr.cat, ads: 0, pageSet: new Set(), prodCount: 0 };
-      catMap.set(pr.cat, c);
-    }
-    c.ads += pr.adCount;
-    c.prodCount++;
-    pr.topPages.forEach(pg => c.pageSet.add(pg.pid || pg.pn));
-  }
-  const cats = [...catMap.values()].map(c => ({ name: c.name, ads: c.ads, pages: c.pageSet.size, prodCount: c.prodCount }))
-    .sort((a, b) => b.ads - a.ads);
-  $('prCatBarsMeta').textContent = `${cats.length} ngành`;
-  const maxCAds = Math.max(1, ...cats.map(c => c.ads));
-  const maxCPgs = Math.max(1, ...cats.map(c => c.pages));
-
-  $('prodCatDualBars').innerHTML = cats.map((c, idx) => {
-    const aW = Math.max(5, Math.round((c.ads / maxCAds) * 100));
-    const pW = Math.max(5, Math.round((c.pages / maxCPgs) * 100));
-    const active = state.prCategory === c.name;
-    return `
-      <div class="dual-bar-row ${active ? 'selected' : ''}" data-prcat="${esc(c.name)}">
-        <div class="db-top-line">
-          <div class="db-left"><span class="db-rank">#${idx + 1}</span><span class="db-name" title="${esc(c.name)}">${esc(c.name)}</span></div>
-          <div class="db-right"><span class="db-metrics">${c.prodCount} dòng SP</span></div>
-        </div>
-        <div class="db-tracks">
-          <div class="db-track-row">
-            <div class="db-track"><div class="db-fill-ads" style="width:${aW}%;background:linear-gradient(90deg,#F59E0B,#EA580C)"></div></div>
-            <div class="db-num" style="color:#FBBF24">${fmtNum(c.ads)} ads</div>
-          </div>
-          <div class="db-track-row">
-            <div class="db-track"><div class="db-fill-pages" style="width:${pW}%"></div></div>
-            <div class="db-num" style="color:#34D399">${fmtNum(c.pages)} Page</div>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('') || '<div style="padding:20px;text-align:center;color:var(--text-dim)">Chưa có dữ liệu ngành</div>';
-
-  $('prodCatDualBars').querySelectorAll('[data-prcat]').forEach(el => {
-    el.onclick = () => {
-      const cat = el.dataset.prcat;
-      state.prCategory = state.prCategory === cat ? 'all' : cat;
-      $('prCategory').value = state.prCategory;
-      state.prPage = 1;
-      renderProductsTab();
-    };
-  });
-}
-
-function renderProductInspector(pr) {
-  const box = $('prInspector');
-  if (!box) return;
-  if (!pr) {
-    box.innerHTML = '<div class="inspector-empty">Chọn một sản phẩm để xem các Fanpage &amp; Ads đang chạy.</div>';
-    return;
-  }
-  box.innerHTML = `
-    <div style="border-bottom:1px solid var(--border);padding-bottom:10px">
-      <span class="badge ${pr.affPct >= 60 ? 'b-aff' : 'b-direct'}">${esc(pr.cat)}</span>
-      <div style="font-size:15.5px;font-weight:800;margin-top:6px;line-height:1.35">${esc(pr.name)}</div>
-    </div>
-
-    <div class="ins-stats" style="grid-template-columns:repeat(2,1fr)">
-      <div class="ins-stat"><b class="text-green">${fmtNum(pr.pageCount)}</b><span>Fanpage cùng chạy</span></div>
-      <div class="ins-stat"><b class="text-amber">${fmtNum(pr.adCount)}</b><span>Ads đang chạy</span></div>
-      <div class="ins-stat"><b style="color:#38BDF8">${fmtNum(pr.totalVariants)}</b><span>Tổng biến thể</span></div>
-      <div class="ins-stat"><b>${pr.maxDays} ngày</b><span>Lâu nhất</span></div>
-    </div>
-
-    <div class="ins-box">
-      <div class="ins-lbl">Top Fanpage Đang Chạy Sản Phẩm Này</div>
-      <div class="ins-text" style="font-size:12px;max-height:165px;overflow-y:auto">
-        ${pr.topPages.map((pg, i) => `
-          <div style="display:flex;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--border)">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${i + 1}. ${esc(pg.pn)}</strong></span>
-            <span style="flex-shrink:0;color:#FBBF24;font-weight:700">${pg.adCount} ads • ${pg.maxDays}d</span>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="ins-box">
-      <div class="ins-lbl">Mẫu Quảng Cáo &amp; Link Shopee</div>
-      <div class="ins-text" style="font-size:12px;max-height:150px;overflow-y:auto">
-        ${pr.topAds.slice(0, 3).map(a => `
-          <div style="margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)">
-            <div style="font-weight:700">${esc(a.pn)} <span style="color:var(--text-dim);font-weight:400">(${a.d}d • ${a.v} var)</span></div>
-            <div style="color:var(--text-muted);margin:2px 0">${esc(a.hk.slice(0, 95))}</div>
-            <div style="display:flex;gap:10px;font-size:11.5px">
-              <a href="${esc(libAdUrl(a.id))}" target="_blank" rel="noopener" style="color:#A5B4FC">↗ Xem Ad FB</a>
-              ${a.sl ? `<a href="${esc(a.sl)}" target="_blank" rel="noopener" style="color:#38BDF8">🛒 Link Shopee</a>` : ''}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="ins-actions">
-      <button class="btn btn-primary btn-sm" id="insPrOpenAds" style="width:100%">📦 Mở Toàn Bộ ${fmtNum(pr.adCount)} Ads Của SP Này</button>
-    </div>
-  `;
-
-  $('insPrOpenAds').onclick = () => {
-    state.eProduct = pr.name;
-    state.eCategory = 'all';
-    state.q = '';
-    $('globalSearch').value = '';
-    $('eCategory').value = 'all';
-    if ($('eProduct')) $('eProduct').value = pr.name;
-    state.ePage = 1;
-    switchTab('explorer');
-    renderExplorer();
-  };
 }
 
 function renderPager(el, page, totalPages, onGo) {
@@ -1004,77 +1009,95 @@ function renderPager(el, page, totalPages, onGo) {
 /* ============================================================================
    EVENTS & CSV EXPORT
    ============================================================================ */
+function fetchAll() {
+  fetchProductAnalytics();
+  renderRadar();
+  renderExplorer();
+  renderPagesTab();
+}
+
 let searchTimer = null;
 $('globalSearch').oninput = e => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     state.q = e.target.value.trim();
+    state.page = 1;
     state.pgPage = 1;
-    state.ePage = 1;
-    state.prPage = 1;
-    renderOverview();
-    renderProductsTab();
-    renderPagesTab();
-    renderExplorer();
+    fetchAll();
   }, 200);
 };
 
-document.querySelectorAll('#quickTypeList .ds-btn').forEach(btn => {
+document.querySelectorAll('#datasetList .ds-btn').forEach(btn => {
   btn.onclick = () => {
-    const t = btn.dataset.qtype;
-    document.querySelectorAll('#quickTypeList .ds-btn').forEach(x => x.classList.toggle('active', x === btn));
-    state.ovType = t;
-    state.pgLinkType = t;
-    state.eLinkType = t;
-    $('pgLinkType').value = t;
-    $('eLinkType').value = t;
-    document.querySelectorAll('#ovTypeTabs .seg-btn').forEach(x => x.classList.toggle('active', x.dataset.ovtype === t));
-    state.pgPage = 1;
-    state.ePage = 1;
-    state.prPage = 1;
-    renderOverview();
-    renderProductsTab();
-    renderPagesTab();
+    state.dataset = btn.dataset.ds;
+    document.querySelectorAll('#datasetList .ds-btn').forEach(x => x.classList.toggle('active', x === btn));
+    state.page = 1;
+    state.paCategory = 'all';
+    state.fCategory = 'all';
+    state.fSubproduct = 'all';
+    $('paCategory').value = 'all';
+    $('fCategory').value = 'all';
+    $('fSubproduct').value = 'all';
+    fetchAll();
+  };
+});
+
+document.querySelectorAll('[data-pach]').forEach(btn => {
+  btn.onclick = () => {
+    state.paChannel = btn.dataset.pach;
+    document.querySelectorAll('[data-pach]').forEach(x => x.classList.toggle('active', x === btn));
+    fetchProductAnalytics();
+  };
+});
+
+document.querySelectorAll('#tab-products .opp-card[data-opp]').forEach(c => {
+  c.onclick = () => {
+    state.paOpp = c.dataset.opp;
+    document.querySelectorAll('#tab-products .opp-card[data-opp]').forEach(x => x.classList.toggle('active', x === c));
+    fetchProductAnalytics();
+  };
+});
+
+$('paCategory').onchange = e => { state.paCategory = e.target.value; fetchProductAnalytics(); };
+$('paSort').onchange = e => { state.paSort = e.target.value; fetchProductAnalytics(); };
+
+$('jumpAffBtn').onclick = () => {
+  state.fLinkType = 'aff';
+  $('fLinkType').value = 'aff';
+  state.page = 1;
+  switchTab('explorer');
+  renderExplorer();
+};
+$('jumpDirBtn').onclick = () => {
+  state.fLinkType = 'Shopee trực tiếp (shopee.vn)';
+  $('fLinkType').value = 'Shopee trực tiếp (shopee.vn)';
+  state.page = 1;
+  switchTab('explorer');
+  renderExplorer();
+};
+
+document.querySelectorAll('[data-spot]').forEach(b => {
+  b.onclick = () => {
+    state.spotTab = b.dataset.spot;
+    document.querySelectorAll('[data-spot]').forEach(x => x.classList.toggle('active', x === b));
+    state.selectedSpotId = null;
+    renderRadar();
+  };
+});
+
+$('fLinkType').onchange = e => { state.fLinkType = e.target.value; state.page = 1; renderExplorer(); };
+$('fCategory').onchange = e => { state.fCategory = e.target.value; state.page = 1; renderExplorer(); };
+$('fSubproduct').onchange = e => { state.fSubproduct = e.target.value; state.page = 1; renderExplorer(); };
+$('fMinDays').onchange = e => { state.fMinDays = Number(e.target.value || 0); state.page = 1; renderExplorer(); };
+$('fSort').onchange = e => { state.fSort = e.target.value; state.page = 1; renderExplorer(); };
+$('fUniquePage').onchange = e => { state.uniquePage = e.target.checked; state.page = 1; renderExplorer(); };
+
+document.querySelectorAll('.vs-btn').forEach(b => {
+  b.onclick = () => {
+    state.viewMode = b.dataset.view;
+    document.querySelectorAll('.vs-btn').forEach(x => x.classList.toggle('active', x === b));
+    state.page = 1;
     renderExplorer();
-  };
-});
-
-document.querySelectorAll('#prClarityTabs .seg-btn').forEach(btn => {
-  btn.onclick = () => {
-    state.prClarity = btn.dataset.prclarity;
-    document.querySelectorAll('#prClarityTabs .seg-btn').forEach(x => x.classList.toggle('active', x === btn));
-    state.prPage = 1;
-    renderProductsTab();
-  };
-});
-
-document.querySelectorAll('#tab-products .opp-card[data-prquick]').forEach(c => {
-  c.onclick = () => {
-    state.prQuick = c.dataset.prquick;
-    document.querySelectorAll('#tab-products .opp-card[data-prquick]').forEach(x => x.classList.toggle('active', x === c));
-    state.prPage = 1;
-    renderProductsTab();
-  };
-});
-
-$('prCategory').onchange = e => { state.prCategory = e.target.value; state.prPage = 1; renderProductsTab(); };
-$('prMinPages').onchange = e => { state.prMinPages = Number(e.target.value || 1); state.prPage = 1; renderProductsTab(); };
-$('prMinAds').onchange = e => { state.prMinAds = Number(e.target.value || 1); state.prPage = 1; renderProductsTab(); };
-$('prSort').onchange = e => { state.prSort = e.target.value; state.prPage = 1; renderProductsTab(); };
-
-document.querySelectorAll('#ovTypeTabs .seg-btn').forEach(btn => {
-  btn.onclick = () => {
-    state.ovType = btn.dataset.ovtype;
-    document.querySelectorAll('#ovTypeTabs .seg-btn').forEach(x => x.classList.toggle('active', x === btn));
-    renderOverview();
-  };
-});
-
-document.querySelectorAll('#tab-overview .opp-card[data-ovquick]').forEach(c => {
-  c.onclick = () => {
-    state.ovQuick = c.dataset.ovquick;
-    document.querySelectorAll('#tab-overview .opp-card[data-ovquick]').forEach(x => x.classList.toggle('active', x === c));
-    renderOverview();
   };
 });
 
@@ -1082,41 +1105,35 @@ $('pgLinkType').onchange = e => { state.pgLinkType = e.target.value; state.pgPag
 $('pgMinAds').onchange = e => { state.pgMinAds = Number(e.target.value || 1); state.pgPage = 1; renderPagesTab(); };
 $('pgSort').onchange = e => { state.pgSort = e.target.value; state.pgPage = 1; renderPagesTab(); };
 
-$('eLinkType').onchange = e => { state.eLinkType = e.target.value; state.ePage = 1; renderExplorer(); };
-$('eCategory').onchange = e => { state.eCategory = e.target.value; state.ePage = 1; renderExplorer(); };
-$('eProduct').onchange = e => { state.eProduct = e.target.value; state.ePage = 1; renderExplorer(); };
-$('eFormat').onchange = e => { state.eFormat = e.target.value; state.ePage = 1; renderExplorer(); };
-$('eMinDays').onchange = e => { state.eMinDays = Number(e.target.value || 0); state.ePage = 1; renderExplorer(); };
-$('eSort').onchange = e => { state.eSort = e.target.value; state.ePage = 1; renderExplorer(); };
-
-$('exportCsvBtn').onclick = () => {
+$('exportExcelBtn').onclick = () => {
   const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  if (state.tab === 'products') {
-    const list = getFilteredProducts();
-    const header = ['STT', 'Sản_Phẩm', 'Ngành_Hàng', 'Số_Fanpage_Chạy', 'Số_Ads_Chạy', 'Tổng_Biến_Thể', 'Chạy_Lâu_Nhất_Ngày', 'Affiliate_Pct', 'Shop_Trực_Tiếp_Pct', 'Top_Fanpage_Mẫu', 'Link_Shopee_Mẫu'];
+  if (state.tab === 'products' && state.paData) {
+    const prods = state.paData.products;
+    const header = ['STT', 'Sản_Phẩm', 'Ngành_Hàng', 'Cơ_Hội', 'Số_Ads', 'Số_Fanpage', 'Ads_Trên_Page', 'Ads_Mới_30d', 'Mới_Pct', 'Win_60d_Pct', 'Chạy_TB_Ngày', 'Top_Fanpage'];
     const lines = [header.map(csvEsc).join(',')];
-    list.forEach((pr, i) => {
+    prods.forEach((p, i) => {
       lines.push([
-        i + 1, pr.name, pr.cat, pr.pageCount, pr.adCount, pr.totalVariants, pr.maxDays, pr.affPct, pr.directPct,
-        pr.topPages.slice(0, 3).map(p => `${p.pn} (${p.adCount})`).join(' | '), pr.sampleLink
+        i + 1, p.name, p.category, p.oppLabel, p.adsCount, p.pagesCount, p.adsPerPage,
+        p.newAds30d, p.newPct, p.winRate, p.avgDays, p.topPages.slice(0, 3).map(x => `${x.pn} (${x.adsCount})`).join(' | ')
       ].map(csvEsc).join(','));
     });
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const aTag = document.createElement('a');
     aTag.href = url;
-    aTag.download = `shopee-fb-san-pham-VN-${list.length}sp.csv`;
+    aTag.download = `shopee-fb-phan-tich-san-pham-${prods.length}sp.csv`;
     aTag.click();
     URL.revokeObjectURL(url);
-    toast(`Đã xuất ${fmtNum(list.length)} dòng sản phẩm ra Excel (.csv)!`);
+    toast(`Đã xuất phân tích ${prods.length} dòng sản phẩm!`);
     return;
   }
+
   const rows = getExplorerAds();
-  const header = ['STT', 'Fanpage', 'Page_ID', 'Loại_Link_Shopee', 'Link_Shopee', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
+  const header = ['STT', 'Fanpage', 'Page_ID', 'Loại_Link_Shopee', 'Link_Shopee', 'Link_FB_Ads_Library', 'Ngành_Hàng', 'Sản_Phẩm', 'Số_Ngày_Chạy', 'Biến_Thể', 'Điểm_Win', 'Ngày_Bắt_Đầu', 'Format', 'CTA', 'Tiêu_Đề', 'Nội_Dung', 'Ad_ID'];
   const lines = [header.map(csvEsc).join(',')];
   rows.forEach((a, i) => {
     lines.push([
-      i + 1, a.pn, a.pid, a.lt, a.sl, libAdUrl(a.id), a.cat, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
+      i + 1, a.pn, a.pid, a.lt, a.sl, libAdUrl(a.id), a.cat, a.sub, a.d, a.v, a.ws, a.sd, a.fmt, a.cta, a.t, a.b.replace(/\r?\n/g, ' '), a.id
     ].map(csvEsc).join(','));
   });
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -1126,7 +1143,7 @@ $('exportCsvBtn').onclick = () => {
   aTag.download = `shopee-fb-ads-VN-${rows.length}ads.csv`;
   aTag.click();
   URL.revokeObjectURL(url);
-  toast(`Đã xuất ${fmtNum(rows.length)} quảng cáo ra Excel (.csv)!`);
+  toast(`Đã xuất ${fmtNum(rows.length)} quảng cáo!`);
 };
 
 /* ============================================================================
@@ -1138,26 +1155,22 @@ $('exportCsvBtn').onclick = () => {
   RAW_META = payload.meta || {};
   ALL_ADS = payload.ads || [];
   ALL_PAGES = buildPageAggregates(ALL_ADS);
-  ALL_PRODUCTS = buildProductAggregates(ALL_ADS);
 
-  $('qtAll').textContent = fmtNum(ALL_ADS.length);
-  $('qtAff').textContent = fmtNum(ALL_ADS.filter(a => a.lt.includes('s.shopee.vn')).length);
-  $('qtDirect').textContent = fmtNum(ALL_ADS.filter(a => a.lt.includes('shopee.vn') && !a.lt.includes('s.shopee.vn')).length);
-  $('qtShort').textContent = fmtNum(ALL_ADS.filter(a => a.lt.includes('Shortlink')).length);
-  $('sideMetaDesc').textContent = `${fmtNum(ALL_ADS.length)} quảng cáo chạy link Shopee từ ${fmtNum(ALL_PAGES.length)} Fanpage tại Việt Nam (${RAW_META.date || ''}).`;
+  $('dsAllBadge').textContent = fmtNum(ALL_ADS.length);
+  $('dsAffBadge').textContent = fmtNum(ALL_ADS.filter(a => a.lt.includes('s.shopee.vn')).length);
+  $('dsDirBadge').textContent = fmtNum(ALL_ADS.filter(a => a.lt === 'Shopee trực tiếp (shopee.vn)').length);
+  $('dsShortBadge').textContent = fmtNum(ALL_ADS.filter(a => a.lt.includes('Shortlink')).length);
 
-  const catCounts = {};
-  for (const a of ALL_ADS) catCounts[a.cat] = (catCounts[a.cat] || 0) + 1;
-  const catOpts = '<option value="all">Ngành: Tất cả ngành hàng</option>' +
+  const catCounts = {}, subCounts = {};
+  for (const a of ALL_ADS) {
+    catCounts[a.cat] = (catCounts[a.cat] || 0) + 1;
+    subCounts[a.sub] = (subCounts[a.sub] || 0) + 1;
+  }
+  $('fCategory').innerHTML = '<option value="all">Ngành: Tất cả ngành hàng</option>' +
     Object.entries(catCounts).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<option value="${esc(n)}">${esc(n)} (${fmtNum(c)})</option>`).join('');
-  $('eCategory').innerHTML = catOpts;
-  $('prCategory').innerHTML = catOpts;
+  $('fSubproduct').innerHTML = '<option value="all">Sản phẩm: Tất cả mặt hàng</option>' +
+    Object.entries(subCounts).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<option value="${esc(n)}">${esc(n)} (${fmtNum(c)})</option>`).join('');
 
-  $('eProduct').innerHTML = '<option value="all">Sản phẩm: Tất cả dòng SP</option>' +
-    ALL_PRODUCTS.slice().sort((a, b) => b.adCount - a.adCount).map(p => `<option value="${esc(p.name)}">${esc(p.name)} (${fmtNum(p.adCount)})</option>`).join('');
-
-  renderOverview();
-  renderProductsTab();
-  renderPagesTab();
-  renderExplorer();
+  fetchAll();
+  switchTab('products');
 })();
